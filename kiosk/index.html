@@ -506,7 +506,8 @@
   function fmtTime(d) {
     var h = d.getHours(), m = d.getMinutes(), now = new Date();
     var hm = (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m;
-    return d.toDateString() === now.toDateString() ? hm : DAYS[d.getDay()] + " " + hm;
+    // Today: the time. Earlier: just the weekday, which fits the narrow chip label.
+    return d.toDateString() === now.toDateString() ? hm : DAYS[d.getDay()];
   }
   // Solar share bar + figure; hides the bar when the share is unknown.
   function setMix(idV, idBar, idFill, pct) {
