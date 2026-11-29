@@ -2,12 +2,11 @@
 Configuration for a Raspberry Pi Zero 2 W with a Waveshare ZERO-DISP-7a display running EVCC server and a custom lightweight UI in kiosk mode
 
 <p>
-  <img src="docs/screenshot.png" alt="The custom EVCC kiosk UI in portrait while charging: an illustrated house with roof solar panels, grid pylon, wall battery and the car in a carport, with dots flowing along the wires in the direction power moves, the vehicle's charge and session mix, charge-mode buttons, and a manual charge-current slider" width="260">
-  <img src="docs/screenshot-unplugged.png" alt="The kiosk UI with no car plugged in: the vehicle card shows which mode the next charge will use and the last session's energy and solar share, and the charge-current slider is hidden" width="260">
-  <img src="docs/screenshot-connecting.png" alt="The connecting notice shown on a cold boot until the EVCC server responds" width="260">
+  <img src="docs/screenshot.gif" alt="The custom EVCC kiosk UI in portrait, animated through three scenes. An illustrated house with roof solar panels, a grid pylon, a wall battery and the car in a carport shows dots flowing along each wire in the direction power moves. Midday: solar charges the car and battery and exports the rest. Evening: the grid and the home battery fast-charge the car. No car: the carport is empty, the vehicle card shows the mode the next charge will use and the last session, and the charge-current slider is hidden" width="300">
+  <img src="docs/screenshot-connecting.png" alt="The connecting notice shown on a cold boot until the EVCC server responds" width="300">
 </p>
 
-_Left: charging. Middle: no car plugged in. For ten minutes after an unplug, the vehicle card shows a **Session complete** summary (energy added, solar share and cost). Right: the **Connecting to EVCC…** notice shown on a cold boot, or whenever the server is unavailable, until live data arrives (so it never displays misleading zeros)._
+_Left: the dashboard, cycling through a sunny midday charge, an evening fast charge from the grid and home battery, and no car plugged in. Dots on each wire show which way power is flowing, moving faster for more power. For ten minutes after an unplug, the vehicle card shows a **Session complete** summary (energy added, solar share and cost). Right: the **Connecting to EVCC…** notice shown on a cold boot, or whenever the server is unavailable, until live data arrives (so it never displays misleading zeros)._
 
 ## Pre-requisites
 
@@ -104,6 +103,6 @@ The local display loads a purpose-built page, `kiosk/index.html`, installed to `
 * **No external/CDN assets** — fully self-contained for an offline kiosk.
 * **Connection-aware** — shows a *Connecting to EVCC…* notice on startup or while the server is unavailable, then reveals the dashboard once live data arrives, so it never displays a screen of misleading zeros.
 
-The screenshots above are produced by [`tools/screenshot/`](tools/screenshot/), which renders the page in a headless browser with sample data; run `npm run shot`, `npm run shot:unplugged` and `npm run shot:connecting` there to regenerate them after UI changes.
+The screenshots above are produced by [`tools/screenshot/`](tools/screenshot/), which renders the page in a headless browser with sample data; run `npm run shot` (the animated dashboard) and `npm run shot:connecting` there to regenerate them after UI changes.
 
 The browser's resident set sits at around **62 MiB**, well within the `MemoryMax` ceiling, and zram swap use stays low — light enough that the CPU governor can stay on the stock `ondemand` setting while touch remains responsive.

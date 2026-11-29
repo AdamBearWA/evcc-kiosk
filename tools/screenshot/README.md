@@ -1,8 +1,7 @@
 # Kiosk UI screenshot
 
-Regenerates `docs/screenshot.png` (shown in the top-level README) by rendering the real
-`kiosk/index.html` in a headless browser with representative sample data injected — no running
-device or live EVCC instance needed.
+Regenerates the README's images by rendering the real `kiosk/index.html` in a headless browser
+with representative sample data injected — no running device or live EVCC instance needed.
 
 ## Usage
 
@@ -11,21 +10,29 @@ From this directory:
 ```
 npm install
 npx playwright install chromium    # one-time: downloads the headless browser
-npm run shot                       # the live dashboard  -> ../../docs/screenshot.png
-npm run shot:unplugged             # no car plugged in    -> ../../docs/screenshot-unplugged.png
+npm run shot                       # animated dashboard   -> ../../docs/screenshot.gif
 npm run shot:connecting            # the connecting state -> ../../docs/screenshot-connecting.png
 ```
 
-All render at 600×1024 (the portrait panel size) at 2× scale. `shot:connecting` stubs the
-websocket so no frame ever arrives, capturing the "Connecting to EVCC…" overlay.
+Both render at 600×1024 (the portrait panel size): the GIF at 1× to keep it small, the connecting
+still at 2×. `shot:connecting` stubs the websocket so no frame ever arrives, capturing the
+"Connecting to EVCC…" overlay.
 
-To change what the screenshots show, edit the `sample` (charging) or `unpluggedSample` object in `shot.mjs` — it's the flat,
-dotted-key shape the page consumes over its websocket (e.g. `loadpoints.0.vehicleSoc`).
+The GIF plays three scenes of 3 seconds each: midday solar charging, an evening fast charge from
+the grid and home battery, and no car plugged in. To change them, edit `SCENES` in `shot.mjs` —
+each is the flat, dotted-key shape the page consumes over its websocket (e.g.
+`loadpoints.0.vehicleSoc`).
 
 ## How it works
 
 The page is loaded over `file://` with its `WebSocket` and `/api/sessions` `fetch` stubbed, so it
 renders fully populated and deterministically. The page's own rendering code runs unchanged.
+
+For the GIF, each scene loads in a fresh page; its CSS animations are then paused and stepped by
+hand (`document.getAnimations()`, 100 ms per frame), so every run produces the same frames however
+slow the machine. The frames share one 255-colour palette, and each frame after the first marks
+the pixels it shares with the previous one transparent, so only the moving dots cost bytes
+(about 400 KB for 90 frames).
 
 ## Headless Linux note
 
