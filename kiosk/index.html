@@ -156,6 +156,9 @@
     position: absolute; top: 50%; left: 0; width: 1.95rem; height: 1.95rem; border-radius: 50%;
     background: #fff; box-shadow: 0 2px 7px rgba(0,0,0,.55); transform: translate(-50%, -50%);
   }
+  /* No car plugged in: EVCC can't apply a charge current, so the slider is shown but locked. */
+  .manual.locked .mtrack { cursor: default; }
+  .manual.locked .mthumb, .manual.locked .mfill, .manual.locked .manual-val { opacity: 0.35; }
   .mrange { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--muted); }
 
   /* Shown until the first websocket frame arrives, so a cold boot (or EVCC not yet up) never
@@ -360,6 +363,8 @@
     var mc = num(lpv("maxCurrent")), a = Math.floor(mc), c = Math.round((mc - a) * 1000);
     return c > a && c <= 100 ? { amps: a, ceiling: c } : null;
   }
+  // The slider is only offered with a car plugged in: with none there is nothing to set a current for.
+  function carConnected() { return !!lpv("connected"); }
   function isManual() { return dragging || (lpv("mode") === "now" && !!manualMarker()); }
   // The full ceiling: from the marker in manual, otherwise maxCurrent itself.
   function ceiling() {
@@ -507,6 +512,7 @@
 
     var manual = isManual();
     var marker = manualMarker();
+    var locked = !carConnected() && !dragging;
     var charging = !!lpv("charging");
     var phases = phasesNow();
     var card = document.getElementById("manual");
@@ -530,6 +536,8 @@
       text("m-name", "Charge current");
     }
 
+    if (locked) hint = "plug in the car to set the current";
+    card.classList.toggle("locked", locked);
     text("m-hint", hint);
     text("m-amps", String(amps));
     text("m-kw", "≈ " + kw.toFixed(1) + " kW");
@@ -702,13 +710,20 @@
     function down(e) {
       if (e.cancelable) e.preventDefault();
       if (!num(lpv("maxCurrent"))) return; // no limits from EVCC yet: nothing to scale against
+      if (!carConnected()) return;          // no car: the slider is locked (see renderManual)
       optGen++; // an earlier action's pending clear must not wipe this drag's state
       dragCeil = ceiling(); // fixed for the whole drag
       dragging = true;
       previewTo(valueFromEvent(e));
     }
     function move(e) { if (dragging) { if (e.cancelable) e.preventDefault(); previewTo(valueFromEvent(e)); } }
-    function up() { if (dragging) { dragging = false; commit(); } }
+    function up() {
+      if (!dragging) return;
+      dragging = false;
+      // Car unplugged mid-drag: nothing to apply, so drop the preview instead of sending it.
+      if (!carConnected()) { optGen++; opt = {}; renderAll(); return; }
+      commit();
+    }
 
     if (window.PointerEvent) {
       track.addEventListener("pointerdown", down);
