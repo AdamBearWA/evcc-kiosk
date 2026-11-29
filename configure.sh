@@ -42,20 +42,64 @@ sudo ldconfig
 sudo useradd -r -m -d /var/lib/kiosk -s /usr/sbin/nologin -G video,render,input kiosk 2>/dev/null || true
 
 # Install the lightweight kiosk UI. This is a single static page (vanilla JS, inline CSS, no
-# framework, no animated SVG, no charts) that Cog loads from disk via file:// and which talks
-# directly to the EVCC API and websocket on :7070. EVCC sends Access-Control-Allow-Origin: * and
-# does not origin-check /ws, so a file:// page can read state and post mode changes without any
-# proxy. It is far cheaper to render than EVCC's stock SPA, which is the binding constraint on
-# local touch responsiveness on this weak core (see README Performance section).
-sudo curl -fsSL https://raw.githubusercontent.com/AdamBearWA/evcc-kiosk/main/kiosk/index.html -o /var/lib/kiosk/index.html
-sudo chown kiosk:kiosk /var/lib/kiosk/index.html
-sudo chmod 0644 /var/lib/kiosk/index.html
+# framework, no animated SVG, no charts), far cheaper to render than EVCC's stock SPA, which is
+# the binding constraint on local touch responsiveness on this weak core (see README Performance
+# section). It lives in its own web root, apart from the browser profile in /var/lib/kiosk.
+sudo mkdir -p /var/www/kiosk
+sudo curl -fsSL https://raw.githubusercontent.com/AdamBearWA/evcc-kiosk/main/kiosk/index.html -o /var/www/kiosk/index.html
+sudo chmod 0644 /var/www/kiosk/index.html
+
+# Serve the kiosk UI on port 8080, to the display and to any browser on the local network, and
+# proxy the EVCC API and websocket behind it. EVCC (0.320+) rejects websockets whose Origin isn't
+# its own and sends no CORS headers, so the page can't talk to :7070 directly; through the proxy
+# every request is same-origin, and the Origin header is dropped before it reaches EVCC.
+# nginx-light with a single worker keeps the footprint to a few MB. Only the page itself is
+# served, nothing else from disk.
+sudo apt install -y nginx-light
+sudo sed -i 's/^\s*worker_processes\s.*/worker_processes 1;/' /etc/nginx/nginx.conf
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo tee /etc/nginx/sites-available/kiosk << 'EOF'
+server {
+    listen 8080;
+    listen [::]:8080;
+    root /var/www/kiosk;
+    access_log off;
+
+    location = / { index index.html; }
+    location = /index.html { add_header Cache-Control "no-cache"; }
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:7070;
+        proxy_set_header Origin "";
+    }
+
+    location = /ws {
+        proxy_pass http://127.0.0.1:7070;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Origin "";
+        proxy_read_timeout 1h;
+    }
+
+    location / { return 404; }
+}
+EOF
+sudo ln -sf /etc/nginx/sites-available/kiosk /etc/nginx/sites-enabled/kiosk
+sudo nginx -t
+sudo systemctl enable nginx
+sudo systemctl restart nginx
+
+# Earlier versions served the page with busybox httpd and loaded it from /var/lib/kiosk.
+sudo systemctl disable --now kiosk-ui.service 2>/dev/null || true
+sudo rm -f /etc/systemd/system/kiosk-ui.service /var/lib/kiosk/index.html
 
 # Create kiosk systemd service to start Cog on boot
 sudo tee /etc/systemd/system/kiosk.service << 'EOF'
 [Unit]
 Description=EVCC Kiosk Browser
-After=network.target evcc.service
+After=network.target evcc.service nginx.service
+Wants=nginx.service
 
 [Service]
 User=kiosk
@@ -63,7 +107,7 @@ User=kiosk
 Environment=HOME=/var/lib/kiosk
 WorkingDirectory=/var/lib/kiosk
 Environment=COG_PLATFORM_DRM_VIDEO_DEVICE=/dev/dri/card0
-ExecStart=/usr/local/bin/cog --platform=drm --platform-params=renderer=gles,rotation=3 file:///var/lib/kiosk/index.html
+ExecStart=/usr/local/bin/cog --platform=drm --platform-params=renderer=gles,rotation=3 http://localhost:8080/
 Restart=always
 RestartSec=5
 # Hard memory ceiling as an OOM safety net. WPEWebKit's working set grows slowly over a day
@@ -77,28 +121,10 @@ MemoryMax=340M
 WantedBy=multi-user.target
 EOF
 
-# Serve the kiosk UI over HTTP on port 8080 so it can be viewed from any browser on the local
-# network. busybox httpd is already present on this Armbian image so no extra packages are
-# needed. The -f flag keeps the process in the foreground so systemd owns the lifecycle.
-sudo tee /etc/systemd/system/kiosk-ui.service << 'EOF'
-[Unit]
-Description=Kiosk UI HTTP server
-After=network.target
-
-[Service]
-User=kiosk
-ExecStart=/bin/busybox httpd -f -p 8080 -h /var/lib/kiosk
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-# Enable and start the kiosk service and the HTTP server
+# Enable and start the kiosk service
 sudo systemctl daemon-reload
-sudo systemctl enable kiosk.service kiosk-ui.service
-sudo systemctl start kiosk.service kiosk-ui.service
+sudo systemctl enable kiosk.service
+sudo systemctl restart kiosk.service
 
 # Install unattended-upgrades for automatic security + evcc updates, plus needrestart to restart
 # services affected by library upgrades (so security patches take effect without a full reboot)

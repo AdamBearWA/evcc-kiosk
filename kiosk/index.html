@@ -249,12 +249,12 @@
 (function () {
   "use strict";
 
-  // EVCC is reachable on the same host. Absolute URL so the page works whether it
-  // is loaded from file:// (Origin: null) or from a same-host static server -
-  // EVCC sends Access-Control-Allow-Origin: * and does not origin-check /ws.
-  var BASE = "http://" + (location.hostname || "localhost") + ":7070";
-  if (location.protocol === "file:") BASE = "http://localhost:7070";
-  var WS = BASE.replace(/^http/, "ws") + "/ws";
+  // The page is served by nginx, which also proxies /api and /ws to EVCC, so every request is
+  // same-origin. EVCC (0.320+) rejects cross-origin websockets and sends no CORS headers, so the
+  // page can't talk to :7070 directly. Over file:// (local development) fall back to EVCC itself.
+  var BASE = location.protocol === "file:" ? "http://localhost:7070" : "";
+  var WS = location.protocol === "file:" ? "ws://localhost:7070/ws"
+    : (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
 
   // Loadpoint we control. EVCC loadpoint ids start at 1; index 0 -> id 1.
   var LP = 0;

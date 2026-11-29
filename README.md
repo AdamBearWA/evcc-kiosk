@@ -66,7 +66,7 @@ The device exposes three HTTP interfaces on the local network:
 | `8080` | Lightweight kiosk UI (same page shown on the display) |
 | `9090` | EVCC admin UI |
 
-Open `http://evcc:8080` from any browser on your network to view the kiosk UI remotely. Because the page derives the EVCC host from `location.hostname`, it automatically points at the Pi's API when served over HTTP — no configuration needed.
+Open `http://evcc:8080` from any browser on your network to view the kiosk UI remotely. Port `8080` is served by nginx, which also proxies EVCC's API and websocket, so the page works the same from any browser with no configuration.
 
 ## Maintenance
 
@@ -95,10 +95,10 @@ The local display therefore runs a **custom lightweight UI** instead (see below)
 
 ### The custom kiosk UI
 
-The local display loads a purpose-built page, `kiosk/index.html`, installed to `/var/lib/kiosk/index.html` and opened directly by Cog over `file://`:
+The local display loads a purpose-built page, `kiosk/index.html`, installed to `/var/www/kiosk/index.html` and served by nginx on `http://localhost:8080/`:
 
 * **Plain DOM, inline CSS, vanilla JS** — no framework, no animated SVG, no charts. Each update rewrites a few text nodes, so a touch is a trivial repaint rather than a full re-render.
-* **Talks directly to EVCC** on `http://localhost:7070` — it reads `/api/state`, streams live updates over the `/ws` websocket, and posts charge-mode changes to `/api/loadpoints/{id}/mode/{mode}`. EVCC sends `Access-Control-Allow-Origin: *` and does not origin-check `/ws`, so the `file://` page needs **no reverse proxy**.
+* **Talks to EVCC through nginx** — it streams live updates over the `/ws` websocket, reads `/api/sessions`, and posts charge-mode changes to `/api/loadpoints/{id}/...`. nginx (`nginx-light`, one worker) proxies `/api/` and `/ws` to EVCC on `:7070` and drops the `Origin` header: since 0.320, EVCC rejects websockets from any other origin and sends no CORS headers, so the page can no longer talk to `:7070` directly.
 * **No external/CDN assets** — fully self-contained for an offline kiosk.
 * **Connection-aware** — shows a *Connecting to EVCC…* notice on startup or while the server is unavailable, then reveals the dashboard once live data arrives, so it never displays a screen of misleading zeros.
 
