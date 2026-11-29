@@ -12,13 +12,14 @@ From this directory:
 npm install
 npx playwright install chromium    # one-time: downloads the headless browser
 npm run shot                       # the live dashboard  -> ../../docs/screenshot.png
+npm run shot:unplugged             # no car plugged in    -> ../../docs/screenshot-unplugged.png
 npm run shot:connecting            # the connecting state -> ../../docs/screenshot-connecting.png
 ```
 
-Both render at 600×1024 (the portrait panel size) at 2× scale. `shot:connecting` stubs the
+All render at 600×1024 (the portrait panel size) at 2× scale. `shot:connecting` stubs the
 websocket so no frame ever arrives, capturing the "Connecting to EVCC…" overlay.
 
-To change what the screenshot shows, edit the `sample` object in `shot.mjs` — it's the flat,
+To change what the screenshots show, edit the `sample` (charging) or `unpluggedSample` object in `shot.mjs` — it's the flat,
 dotted-key shape the page consumes over its websocket (e.g. `loadpoints.0.vehicleSoc`).
 
 ## How it works

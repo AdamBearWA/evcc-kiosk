@@ -5,10 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>EVCC Kiosk</title>
 <style>
-  /* Featherweight kiosk styling: plain DOM, no animation, no SVG. Sized for the Waveshare 7" panel
-     rotated to portrait (~600px wide x 1024px tall). Type and spacing scale with viewport height
-     (rem driven by a vh-based root font-size) so the layout fills the panel and stays legible at a
-     glance; clamp() keeps it sane if the viewport differs. */
+  /* Featherweight kiosk styling: plain DOM, no animation. The only SVG is a handful of static line
+     icons, drawn once from <symbol>s and never changed, so they cost nothing per frame. Sized for
+     the Waveshare 7" panel rotated to portrait (~600px wide x 1024px tall). Type and spacing scale
+     with viewport height (rem driven by a vh-based root font-size) so the layout fills the panel
+     and stays legible at a glance; clamp() keeps it sane if the viewport differs.
+     Each energy source keeps one colour everywhere: solar amber, grid import red, export green,
+     home battery purple, car blue, home neutral. */
   :root {
     --bg: #0e1116;
     --card: #171c24;
@@ -21,6 +24,9 @@
     --export: #34c759;
     --amber: #f0c45a;
     --idle: #4a5562;
+    --solar: #f5b83d;
+    --bat: #a78bfa;
+    --home: #c9d3de;
     --car: #4aa8ff;
   }
   html { font-size: clamp(16px, 2.0vh, 26px); }
@@ -33,10 +39,11 @@
     overflow: hidden;
     -webkit-user-select: none; user-select: none;
   }
-  /* Sections flow top-down with a uniform gap (same as the horizontal gaps in the grids/strip).
-     The cards and button block grow to fill the panel; their content is distributed with
-     space-between so the spare height becomes spacing between elements, not a blank pocket. */
+  /* Sections flow top-down with a uniform gap. The cards and button block grow to fill the panel;
+     their content is distributed with space-between so the spare height becomes spacing between
+     elements, not a blank pocket. */
   body { display: flex; flex-direction: column; padding: 0.55rem; gap: 0.5rem; }
+  [hidden] { display: none !important; }
 
   header { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; }
   .hdr-left { display: flex; align-items: baseline; gap: 0.5rem; }
@@ -47,54 +54,108 @@
   #conn { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--idle); }
   #conn.ok { background: var(--accent); }
 
-  .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem; flex: 0 0 auto; }
-  .tile { background: var(--card); border-radius: 0.6rem; padding: 0.65rem 0.55rem; border: 1px solid var(--line); }
-  .tile .label { font-size: 0.85rem; color: var(--muted); }
-  .tile .value { font-size: 1.7rem; font-weight: 700; margin-top: 0.2rem; line-height: 1.05; }
-  .tile .unit { font-size: 0.85rem; font-weight: 500; color: var(--muted); margin-left: 0.15rem; }
-  .tile .sub { font-size: 0.78rem; color: var(--muted); margin-top: 0.2rem; min-height: 1rem; }
-  .sub.import { color: var(--import); }
-  .sub.export { color: var(--export); }
+  svg.i { width: 1.6rem; height: 1.6rem; fill: none; stroke: currentColor; stroke-width: 2;
+    stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
 
-  /* Cards grow to fill spare height but may also shrink (min-height:0 + overflow:hidden) so a busy
+  /* Cards take their content's height and may shrink (min-height:0 + overflow:hidden) so a busy
      state never pushes the mode buttons off-screen - the cards absorb the squeeze, the buttons do
-     not. flex-basis:auto so each card's natural size is its content (no clipping when there's room). */
-  .card { background: var(--card); border-radius: 0.7rem; padding: 0.75rem; border: 1px solid var(--line);
-    display: flex; flex-direction: column; justify-content: space-between; gap: 0.3rem;
-    min-height: 0; overflow: hidden; }
-  .card[hidden] { display: none; }
-  #battery-card { flex: 1 1 auto; }
-  #vehicle { flex: 2 1 auto; }
+     not. Spare height (e.g. with no car plugged in and the slider hidden) goes to the buttons. */
+  .card { background: var(--card); border-radius: 0.7rem; padding: 0.7rem; border: 1px solid var(--line);
+    display: flex; flex-direction: column; justify-content: space-between; gap: 0.5rem;
+    min-height: 0; overflow: hidden; flex: 0 1 auto; }
 
-  /* gauges (home battery + vehicle charge) */
-  .gauge-head { display: flex; justify-content: space-between; align-items: baseline; }
-  .gauge-head .gname { font-size: 1.1rem; font-weight: 600; }
-  .gauge-head .gpct { font-size: 2rem; font-weight: 800; }
-  .sub-head .gname { font-size: 0.9rem; color: var(--muted); font-weight: 600; }
-  .sub-head .gpct { font-size: 1.4rem; }
+  /* -- energy: source tiles, from/to flow bars, home battery, price line -- */
+  .nodes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.45rem; }
+  .nodes.three { grid-template-columns: repeat(3, 1fr); }
+  .node { background: var(--card-hi); border-radius: 0.55rem; padding: 0.5rem 0.25rem 0.45rem;
+    text-align: center; border-top: 3px solid var(--idle); color: var(--muted); }
+  .node .ic { width: 2.3rem; height: 2.3rem; border-radius: 50%; margin: 0 auto 0.3rem;
+    display: flex; align-items: center; justify-content: center; background: rgba(139,151,166,.15); }
+  .node .v { font-size: 1.35rem; font-weight: 800; line-height: 1; color: var(--text); }
+  .node .u { font-size: 0.75rem; color: var(--muted); font-weight: 500; margin-left: 0.1rem; }
+  .node .s { font-size: 0.72rem; margin-top: 0.25rem; font-weight: 600; }
+  .node.c-solar  { border-top-color: var(--solar);  color: var(--solar); }
+  .node.c-import { border-top-color: var(--import); color: var(--import); }
+  .node.c-export { border-top-color: var(--export); color: var(--export); }
+  .node.c-bat    { border-top-color: var(--bat);    color: var(--bat); }
+  .node.c-home   { border-top-color: var(--home);   color: var(--home); }
+  .node.c-solar .ic  { background: rgba(245,184,61,.18); }
+  .node.c-import .ic { background: rgba(255,107,94,.18); }
+  .node.c-export .ic { background: rgba(52,199,89,.18); }
+  .node.c-bat .ic    { background: rgba(167,139,250,.18); }
+  .node.c-home .ic   { background: rgba(201,211,222,.14); }
+
+  .flow { display: flex; flex-direction: column; gap: 0.35rem; }
+  .frow { display: flex; align-items: center; gap: 0.5rem; }
+  .frow .fl { width: 2.6rem; flex: 0 0 auto; font-size: 0.75rem; color: var(--muted); font-weight: 600; text-align: right; }
+  .bar { flex: 1; display: flex; height: 1.55rem; border-radius: 0.45rem; overflow: hidden; background: #0c1015; }
+  .bar span { flex: 0 0 0; min-width: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 0.68rem; font-weight: 700; color: #0b0e12; white-space: nowrap; overflow: hidden;
+    border-right: 2px solid var(--card); }
+  .bar span:last-child { border-right: 0; }
+  .seg-solar { background: var(--solar); }
+  .seg-bat { background: var(--bat); }
+  .seg-grid { background: var(--import); }
+  .seg-home { background: var(--home); }
+  .seg-car { background: var(--car); }
+  .seg-export { background: var(--export); }
+
+  .batrow { display: flex; align-items: center; gap: 0.6rem; color: var(--bat); }
+  .batt { position: relative; flex: 1; height: 2.1rem; border: 2px solid var(--muted); border-radius: 0.4rem;
+    padding: 2px; margin-right: 0.35rem; }
+  .batt::after { content: ""; position: absolute; right: -0.45rem; top: 0.5rem; bottom: 0.5rem; width: 0.3rem;
+    background: var(--muted); border-radius: 0 0.2rem 0.2rem 0; }
+  .batt .bf { height: 100%; width: 0; border-radius: 0.2rem; background: linear-gradient(90deg, #7c5ce0, var(--bat)); }
+  .batt .bf.low { background: linear-gradient(90deg, #c2562f, #e8804a); }
+  .batt .bt { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 1.05rem; color: var(--text); text-shadow: 0 1px 3px #000; }
+  .batmeta { font-size: 0.78rem; color: var(--muted); text-align: right; line-height: 1.35; min-width: 7.5rem; }
+  .batmeta b { color: var(--bat); }
+
+  .prices { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted);
+    border-top: 1px solid var(--line); padding-top: 0.45rem; }
+  .prices b { color: var(--text); margin-left: 0.25rem; }
+
+  /* -- vehicle -- */
+  .vwrap { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: space-between; gap: 0.5rem; }
+  .vhead { display: flex; align-items: center; gap: 0.55rem; color: var(--car); }
+  .vhead .vn { font-size: 1.2rem; font-weight: 700; flex: 1; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pill { font-size: 0.82rem; font-weight: 700; padding: 0.25rem 0.65rem; border-radius: 1rem;
+    background: var(--card-hi); color: var(--muted); white-space: nowrap; }
+  .pill.live { background: rgba(52,199,89,.2); color: var(--accent); }
+  .pill.wait { background: rgba(240,196,90,.18); color: var(--amber); }
+  .pill.done { background: rgba(74,168,255,.18); color: var(--car); }
   .gauge {
     position: relative; height: 1.1rem; background: #0c1015; border: 1px solid var(--line);
-    border-radius: 0.55rem; overflow: hidden; margin: 0.4rem 0 0.3rem;
+    border-radius: 0.55rem; overflow: hidden;
   }
-  .gauge .fill { height: 100%; width: 0; background: linear-gradient(90deg, #2a9d5a, #46c97a); }
-  .gauge .fill.low { background: linear-gradient(90deg, #c2562f, #e8804a); }
-  .gauge .fill.car { background: linear-gradient(90deg, #2f7fd6, #4aa8ff); }
+  .gauge .fill { height: 100%; width: 0; background: linear-gradient(90deg, #2f7fd6, #4aa8ff); }
   .gauge .target { position: absolute; top: 0; bottom: 0; width: 3px; background: #fff; }
-  .gauge .target[hidden] { display: none; }
-  .gauge-sub { display: flex; justify-content: space-between; font-size: 0.88rem; color: var(--muted); }
+  .gauge-sub { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--muted); margin-top: 0.35rem; }
+  .gauge-sub b { color: var(--text); font-size: 1rem; }
   .veh-none { font-size: 0.9rem; color: var(--muted); }
-  .veh-none[hidden] { display: none; }
 
-  .title { font-size: 1.25rem; font-weight: 600; display: flex; justify-content: space-between; align-items: baseline; }
-  .status { font-size: 0.95rem; color: var(--muted); font-weight: 500; }
-  .status.live { color: var(--accent); }
-  .status.wait { color: var(--amber); }
+  .chips { display: flex; gap: 0.45rem; }
+  .chip { flex: 1; min-width: 0; background: var(--card-hi); border-radius: 0.5rem; padding: 0.45rem 0.3rem; text-align: center; }
+  .chip .l { font-size: 0.7rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip .v { font-size: 1.25rem; font-weight: 800; margin-top: 0.1rem; }
+  .chip .u { font-size: 0.7rem; color: var(--muted); font-weight: 500; margin-left: 0.1rem; }
+  .chip .v.solar { color: var(--solar); }
+  .mix { display: flex; height: 0.45rem; border-radius: 0.3rem; overflow: hidden; margin-top: 0.3rem; background: var(--import); }
+  .mix .ms { width: 0; background: var(--solar); }
 
-  .energy-row { display: flex; gap: 0.5rem; }
-  .energy { flex: 1; background: var(--card-hi); border-radius: 0.5rem; padding: 0.55rem 0.4rem; text-align: center; }
-  .energy .label { font-size: 0.8rem; color: var(--muted); }
-  .energy .value { font-size: 1.5rem; font-weight: 700; margin-top: 0.15rem; }
-  .energy .unit { font-size: 0.8rem; color: var(--muted); margin-left: 0.1rem; font-weight: 500; }
+  .empty { display: flex; align-items: center; gap: 0.9rem; }
+  .empty .big { width: 4.2rem; height: 4.2rem; flex: 0 0 auto; border-radius: 50%; border: 2px dashed var(--line);
+    display: flex; align-items: center; justify-content: center; color: var(--muted); }
+  .empty .big.done { border: 2px solid var(--accent); color: var(--accent); }
+  .empty .big svg { width: 2.3rem; height: 2.3rem; }
+  .empty h2 { font-size: 1.25rem; }
+  .empty p { font-size: 0.85rem; color: var(--muted); margin-top: 0.2rem; line-height: 1.35; }
+  .empty p.sum { color: var(--text); font-weight: 600; }
+  .empty b { color: var(--accent); }
+  .empty b.m-pv { color: var(--solar); }
+  .empty b.m-off { color: var(--text); }
 
   .note {
     background: #2a2410; border: 1px solid #5a4a15; color: var(--amber);
@@ -105,24 +166,25 @@
     content: ""; display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%;
     background: var(--amber); margin-right: 0.45rem; vertical-align: baseline;
   }
-  .note[hidden] { display: none; }
-
-  .strip { display: flex; gap: 0.5rem; flex: 0 0 auto; }
-  .strip .s { flex: 1; background: var(--card); border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.55rem 0.4rem; text-align: center; }
-  .strip .s .l { font-size: 0.75rem; color: var(--muted); }
-  .strip .s .v { font-size: 1.2rem; font-weight: 700; margin-top: 0.15rem; }
 
   /* Buttons take their natural height and never shrink (flex-shrink:0), so they stay fully visible;
      they grow to share spare space in lighter states. */
+  .modes-h { flex: 0 0 auto; font-size: 0.8rem; color: var(--muted); font-weight: 600; margin: -0.1rem 0 -0.25rem 0.2rem; }
   .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; flex: 1 0 auto; }
   .mode-btn {
     background: var(--card); border: 2px solid var(--line); border-radius: 0.7rem; color: var(--text);
-    font-size: 1.4rem; font-weight: 700; padding: 0.85rem 0; cursor: pointer; transition: none;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.15rem;
+    font-family: inherit; font-size: 1.35rem; font-weight: 700; padding: 0.8rem 0.3rem; cursor: pointer; transition: none;
+    display: flex; align-items: center; justify-content: center; gap: 0.55rem; text-align: left;
   }
-  .mode-btn .hint { font-size: 0.78rem; font-weight: 500; color: var(--muted); }
+  .mode-btn svg.i { width: 1.7rem; height: 1.7rem; }
+  .mode-btn .hint { display: block; font-size: 0.72rem; font-weight: 500; color: var(--muted); }
+  .mode-btn[data-mode="pv"] svg.i { color: var(--solar); }
   .mode-btn.active { background: var(--accent); border-color: var(--accent); color: #062012; }
   .mode-btn.active .hint { color: #0a3d22; }
+  .mode-btn[data-mode="pv"].active { background: var(--solar); border-color: var(--solar); color: #2a1d00; }
+  .mode-btn[data-mode="pv"].active svg.i { color: #2a1d00; }
+  .mode-btn[data-mode="pv"].active .hint { color: #5a4100; }
+  .mode-btn[data-mode="off"].active { background: var(--home); border-color: var(--home); color: #14181e; }
   .mode-btn.pending { opacity: 0.55; }
 
   /* Manual charge control. Doubles as a live readout: when engaged it is green and the big
@@ -156,9 +218,6 @@
     position: absolute; top: 50%; left: 0; width: 1.95rem; height: 1.95rem; border-radius: 50%;
     background: #fff; box-shadow: 0 2px 7px rgba(0,0,0,.55); transform: translate(-50%, -50%);
   }
-  /* No car plugged in: EVCC can't apply a charge current, so the slider is shown but locked. */
-  .manual.locked .mtrack { cursor: default; }
-  .manual.locked .mthumb, .manual.locked .mfill, .manual.locked .manual-val { opacity: 0.35; }
   .mrange { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--muted); }
 
   /* Shown until the first websocket frame arrives, so a cold boot (or EVCC not yet up) never
@@ -190,55 +249,98 @@
   </div>
   <div id="reconnect" class="banner" hidden>EVCC connection lost — reconnecting…</div>
 
+  <!-- Line icons, defined once and referenced with <use>. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <symbol id="ic-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></symbol>
+    <symbol id="ic-pylon" viewBox="0 0 24 24"><path d="M8 22 12 3l4 19M9.5 15h5M10.3 10h3.4M5 7h14M7 7l-1 3M17 7l1 3M9 22l6-7M15 22l-6-7"/></symbol>
+    <symbol id="ic-home" viewBox="0 0 24 24"><path d="M3 11 12 3.5 21 11M5.5 9v11.5h13V9M10 20.5v-6h4v6"/></symbol>
+    <symbol id="ic-bat" viewBox="0 0 24 24"><rect x="2.5" y="7" width="17" height="10" rx="2"/><path d="M21.5 10.5v3M6 10v4M9.5 10v4"/></symbol>
+    <symbol id="ic-car" viewBox="0 0 24 24"><path d="M3 16.5v-4l2.2-5A2 2 0 0 1 7 6.3h10a2 2 0 0 1 1.8 1.2l2.2 5v4M3 12.5h18M3 16.5h18v2h-3v-2M6 18.5H3v-2"/><circle cx="7" cy="14.5" r=".6"/><circle cx="17" cy="14.5" r=".6"/></symbol>
+    <symbol id="ic-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5M6.5 7h11v4a5.5 5.5 0 0 1-11 0zM12 16.5V22"/></symbol>
+    <symbol id="ic-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="ic-off" viewBox="0 0 24 24"><path d="M12 3v8M7 6.2a7.5 7.5 0 1 0 10 0"/></symbol>
+    <symbol id="ic-slow" viewBox="0 0 24 24"><path d="M4 18a8 8 0 1 1 16 0M12 18l-3.5-5"/></symbol>
+    <symbol id="ic-fast" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+  </defs></svg>
+
   <header>
     <span class="hdr-left"><span id="clock">--:--</span><span id="date"></span></span>
     <span class="hdr-right"><span id="site-title">EVCC</span><span id="conn" title="connection"></span></span>
   </header>
 
-  <section class="grid" id="power">
-    <div class="tile"><div class="label">Solar</div><div class="value"><span id="pv-v">–</span><span class="unit" id="pv-u">W</span></div><div class="sub" id="pv-s"></div></div>
-    <div class="tile"><div class="label">Grid</div><div class="value"><span id="grid-v">–</span><span class="unit" id="grid-u">W</span></div><div class="sub" id="grid-s"></div></div>
-    <div class="tile"><div class="label">Home</div><div class="value"><span id="home-v">–</span><span class="unit" id="home-u">W</span></div><div class="sub" id="home-s">&nbsp;</div></div>
-  </section>
+  <section class="card" id="energy">
+    <div class="nodes" id="nodes">
+      <div class="node" id="n-pv"><div class="ic"><svg class="i"><use xlink:href="#ic-sun"/></svg></div><div class="v"><span id="pv-v">–</span><span class="u" id="pv-u">W</span></div><div class="s" id="pv-s">Solar</div></div>
+      <div class="node" id="n-grid"><div class="ic"><svg class="i"><use xlink:href="#ic-pylon"/></svg></div><div class="v"><span id="grid-v">–</span><span class="u" id="grid-u">W</span></div><div class="s" id="grid-s">Grid</div></div>
+      <div class="node" id="n-bat" hidden><div class="ic"><svg class="i"><use xlink:href="#ic-bat"/></svg></div><div class="v"><span id="batp-v">–</span><span class="u" id="batp-u">W</span></div><div class="s" id="batp-s">Battery</div></div>
+      <div class="node c-home" id="n-home"><div class="ic"><svg class="i"><use xlink:href="#ic-home"/></svg></div><div class="v"><span id="home-v">–</span><span class="u" id="home-u">W</span></div><div class="s">Home</div></div>
+    </div>
 
-  <section class="card" id="battery-card" hidden>
-    <div class="gauge-head"><span class="gname">Home Battery</span><span class="gpct"><span id="bat-soc">–</span>%</span></div>
-    <div class="gauge"><div class="fill" id="bat-fill"></div></div>
-    <div class="gauge-sub"><span id="bat-state">–</span><span id="bat-stored"></span></div>
+    <div class="flow">
+      <div class="frow"><span class="fl">From</span><div class="bar">
+        <span class="seg-solar" id="fs-solar"></span><span class="seg-bat" id="fs-bat"></span><span class="seg-grid" id="fs-grid"></span>
+      </div></div>
+      <div class="frow"><span class="fl">To</span><div class="bar">
+        <span class="seg-home" id="fu-home"></span><span class="seg-car" id="fu-car"></span><span class="seg-bat" id="fu-bat"></span><span class="seg-export" id="fu-export"></span>
+      </div></div>
+    </div>
+
+    <div class="batrow" id="batrow" hidden>
+      <svg class="i"><use xlink:href="#ic-bat"/></svg>
+      <div class="batt"><div class="bf" id="bat-fill"></div><div class="bt"><span id="bat-soc">–</span>%</div></div>
+      <div class="batmeta"><b id="bat-state">–</b><br><span id="bat-stored"></span><br><span id="bat-eta"></span></div>
+    </div>
+
+    <div class="prices">
+      <span>Solar 30d<b id="stat-solar">–</b></span>
+      <span>Import<b id="stat-import">–</b></span>
+      <span>Feed-in<b id="stat-feedin">–</b></span>
+    </div>
   </section>
 
   <section class="card" id="vehicle">
-    <div class="title">
-      <span id="veh-title">Vehicle</span>
-      <span class="status" id="veh-status">–</span>
+    <!-- Car plugged in -->
+    <div class="vwrap" id="veh-plugged">
+      <div class="vhead"><svg class="i"><use xlink:href="#ic-car"/></svg><span class="vn" id="veh-title">Vehicle</span><span class="pill" id="veh-status">–</span></div>
+
+      <div id="veh-soc-wrap" hidden>
+        <div class="gauge"><div class="fill" id="veh-soc-fill"></div><div class="target" id="veh-soc-target" hidden></div></div>
+        <div class="gauge-sub"><span><b id="veh-soc-pct">–</b><span id="veh-range"></span></span><span id="veh-limit"></span></div>
+      </div>
+      <div class="veh-none" id="veh-soc-none">Charge level not reported by the car</div>
+
+      <div class="chips">
+        <div class="chip"><div class="l">Now</div><div class="v"><span id="charge-v">–</span><span class="u" id="charge-u">W</span></div></div>
+        <div class="chip"><div class="l">Session</div><div class="v"><span id="sess-v">–</span><span class="u">kWh</span></div></div>
+        <div class="chip"><div class="l">Session mix</div><div class="v solar"><span id="sess-mix">–</span><span class="u">solar</span></div><div class="mix" id="sess-mix-bar"><div class="ms" id="sess-mix-fill"></div></div></div>
+      </div>
+      <div class="note" id="charge-note" hidden></div>
     </div>
 
-    <div id="veh-soc-wrap" hidden>
-      <div class="gauge-head sub-head"><span class="gname">Vehicle charge</span><span class="gpct" id="veh-soc-pct">–</span></div>
-      <div class="gauge"><div class="fill car" id="veh-soc-fill"></div><div class="target" id="veh-soc-target" hidden></div></div>
-      <div class="gauge-sub"><span id="veh-range"></span><span id="veh-limit"></span></div>
+    <!-- No car plugged in -->
+    <div class="vwrap" id="veh-unplugged" hidden>
+      <div class="empty">
+        <div class="big" id="veh-empty-icon"><svg class="i" id="veh-empty-plug"><use xlink:href="#ic-plug"/></svg><svg class="i" id="veh-empty-check" hidden><use xlink:href="#ic-check"/></svg></div>
+        <div>
+          <h2 id="veh-empty-title">No car plugged in</h2>
+          <p class="sum" id="veh-summary" hidden></p>
+          <p><span id="veh-empty-pre"></span><b id="veh-empty-mode"></b><span id="veh-empty-post"></span></p>
+        </div>
+      </div>
+      <div class="chips">
+        <div class="chip"><div class="l" id="last-label">Last session</div><div class="v"><span id="last-v">–</span><span class="u">kWh</span></div></div>
+        <div class="chip"><div class="l">Last session mix</div><div class="v solar"><span id="last-mix">–</span><span class="u">solar</span></div><div class="mix" id="last-mix-bar"><div class="ms" id="last-mix-fill"></div></div></div>
+        <div class="chip"><div class="l">Today</div><div class="v"><span id="today-v">–</span><span class="u">kWh</span></div></div>
+      </div>
     </div>
-    <div class="veh-none" id="veh-soc-none">Vehicle SoC not reported</div>
-
-    <div class="energy-row">
-      <div class="energy"><div class="label">Charging now</div><div class="value"><span id="charge-v">–</span><span class="unit" id="charge-u">W</span></div></div>
-      <div class="energy"><div class="label">This session</div><div class="value"><span id="sess-v">–</span><span class="unit">kWh</span></div></div>
-      <div class="energy"><div class="label">Today</div><div class="value"><span id="today-v">–</span><span class="unit">kWh</span></div></div>
-    </div>
-    <div class="note" id="charge-note" hidden></div>
   </section>
 
-  <section class="strip" id="stats">
-    <div class="s"><div class="l">Solar (30d)</div><div class="v" id="stat-solar">–</div></div>
-    <div class="s"><div class="l">Import /kWh</div><div class="v" id="stat-import">–</div></div>
-    <div class="s"><div class="l">Feed-in /kWh</div><div class="v" id="stat-feedin">–</div></div>
-  </section>
-
+  <div class="modes-h" id="modes-h" hidden>Mode for next charge</div>
   <section class="modes" id="modes">
-    <button class="mode-btn" data-mode="off">Off</button>
-    <button class="mode-btn" data-mode="pv">Solar<span class="hint">No Battery or Grid</span></button>
-    <button class="mode-btn" data-mode="minpv">Slow<span class="hint">Minimum + Solar</span></button>
-    <button class="mode-btn" data-mode="now">Fast<span class="hint">Battery + Grid + Solar</span></button>
+    <button class="mode-btn" data-mode="off"><svg class="i"><use xlink:href="#ic-off"/></svg><span>Off</span></button>
+    <button class="mode-btn" data-mode="pv"><svg class="i"><use xlink:href="#ic-sun"/></svg><span>Solar<span class="hint">No Battery or Grid</span></span></button>
+    <button class="mode-btn" data-mode="minpv"><svg class="i"><use xlink:href="#ic-slow"/></svg><span>Slow<span class="hint">Minimum + Solar</span></span></button>
+    <button class="mode-btn" data-mode="now"><svg class="i"><use xlink:href="#ic-fast"/></svg><span>Fast<span class="hint">Battery + Grid + Solar</span></span></button>
   </section>
 
   <section class="manual" id="manual">
@@ -278,7 +380,12 @@
     if (el && el.textContent !== s) el.textContent = s; // cheap: skip no-op writes
   }
   function setPower(idV, idU, w) { var f = fmtPower(w); text(idV, f.v); text(idU, f.u); }
-  function show(id, visible) { var el = document.getElementById(id); if (el) el.hidden = !visible; }
+  // Via the attribute rather than .hidden, which SVG elements (the icons) don't support.
+  function show(id, visible) {
+    var el = document.getElementById(id);
+    if (!el || el.hasAttribute("hidden") === !visible) return;
+    if (visible) el.removeAttribute("hidden"); else el.setAttribute("hidden", "");
+  }
   function curSym(c) { return { AUD: "$", USD: "$", NZD: "$", CAD: "$", EUR: "€", GBP: "£" }[c] || (c ? c + " " : "$"); }
 
   // -- live state ----------------------------------------------------------
@@ -389,62 +496,158 @@
     }, RESTORE_DELAY);
   }
 
+  function cls(id, c) { var el = document.getElementById(id); if (el && el.className !== c) el.className = c; }
+  function style(id, prop, v) { var el = document.getElementById(id); if (el && el.style[prop] !== v) el.style[prop] = v; }
+  var MODE_NAMES = { off: "Off", pv: "Solar", minpv: "Slow", now: "Fast" };
+  function fmtDur(sec) {
+    var m = Math.round(sec / 60), h = Math.floor(m / 60);
+    return h ? h + "h " + (m % 60) + "m" : m + "m";
+  }
+  function fmtTime(d) {
+    var h = d.getHours(), m = d.getMinutes(), now = new Date();
+    var hm = (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m;
+    return d.toDateString() === now.toDateString() ? hm : DAYS[d.getDay()] + " " + hm;
+  }
+  // Solar share bar + figure; hides the bar when the share is unknown.
+  function setMix(idV, idBar, idFill, pct) {
+    var known = pct != null && !isNaN(pct);
+    text(idV, known ? String(Math.round(pct)) + "%" : "–");
+    show(idBar, known);
+    if (known) style(idFill, "width", Math.max(0, Math.min(100, pct)) + "%");
+  }
+
+  // Power drawn by every loadpoint (EVCC's homePower excludes them).
+  function carPower() {
+    var sum = 0;
+    for (var k in st) if (st.hasOwnProperty(k) && /^loadpoints\.\d+\.chargePower$/.test(k)) sum += num(st[k]);
+    return sum;
+  }
+  function battery() { var b = get("battery"); return b && b.soc != null ? b : null; }
+
+  // One segment of a flow bar: its share of the bar's total, labelled when there's room for it.
+  function setSeg(id, w, total, label) {
+    var on = w > 0 && total > 0;
+    style(id, "display", on ? "" : "none");
+    if (!on) return;
+    var pct = w / total * 100;
+    style(id, "flexGrow", String(Math.round(pct * 10) / 10));
+    text(id, pct >= 18 ? label + " " + Math.round(pct) + "%" : pct >= 9 ? Math.round(pct) + "%" : "");
+  }
+
   // -- renderers (update text nodes only; structure never re-rendered) -----
   function renderPower() {
-    setPower("pv-v", "pv-u", num(get("pvPower")));
-
+    var pv = num(get("pvPower"));
     var grid = get("grid");
-    var gp = grid ? num(grid.power) : 0;
-    setPower("grid-v", "grid-u", Math.abs(gp));
-    var gs = document.getElementById("grid-s");
-    if (gp > 1) { gs.textContent = "importing"; gs.className = "sub import"; }
-    else if (gp < -1) { gs.textContent = "exporting"; gs.className = "sub export"; }
-    else { gs.textContent = "balanced"; gs.className = "sub"; }
+    var gp = grid ? num(grid.power) : 0;                 // + import, - export
+    var bat = battery();
+    var bp = bat ? num(bat.power) : 0;                   // + discharge, - charge
+    var home = num(get("homePower"));
+    var car = carPower();
 
-    setPower("home-v", "home-u", num(get("homePower")));
+    setPower("pv-v", "pv-u", pv);
+    text("pv-s", pv > 10 ? "Solar" : "No sun");
+    cls("n-pv", "node" + (pv > 10 ? " c-solar" : ""));
+
+    setPower("grid-v", "grid-u", Math.abs(gp));
+    text("grid-s", gp > 1 ? "Importing" : gp < -1 ? "Exporting" : "Grid");
+    cls("n-grid", "node" + (gp > 1 ? " c-import" : gp < -1 ? " c-export" : ""));
+
+    show("n-bat", !!bat);
+    cls("nodes", bat ? "nodes" : "nodes three");
+    if (bat) {
+      setPower("batp-v", "batp-u", Math.abs(bp));
+      text("batp-s", bp > 1 ? "Supplying" : bp < -1 ? "Storing" : "Battery");
+      cls("n-bat", "node" + (Math.abs(bp) > 1 ? " c-bat" : ""));
+    }
+
+    setPower("home-v", "home-u", home);
+
+    // From -> To. Each bar is scaled to its own total, so a small metering mismatch between the
+    // two sides never shows as a gap.
+    var sGrid = gp > 0 ? gp : 0, sBat = bp > 0 ? bp : 0;
+    var srcTotal = pv + sBat + sGrid;
+    setSeg("fs-solar", pv, srcTotal, "Solar");
+    setSeg("fs-bat", sBat, srcTotal, "Battery");
+    setSeg("fs-grid", sGrid, srcTotal, "Grid");
+    var uBat = bp < 0 ? -bp : 0, uExp = gp < 0 ? -gp : 0;
+    var useTotal = home + car + uBat + uExp;
+    setSeg("fu-home", home, useTotal, "Home");
+    setSeg("fu-car", car, useTotal, "Car");
+    setSeg("fu-bat", uBat, useTotal, "Battery");
+    setSeg("fu-export", uExp, useTotal, "Export");
   }
 
   function renderBattery() {
-    var bat = get("battery");
-    if (!bat || bat.soc == null) { show("battery-card", false); return; }
-    show("battery-card", true);
-    var soc = Math.round(num(bat.soc));
+    var bat = battery();
+    show("batrow", !!bat);
+    if (!bat) return;
+    var soc = Math.max(0, Math.min(100, Math.round(num(bat.soc))));
     text("bat-soc", String(soc));
-    var fill = document.getElementById("bat-fill");
-    fill.style.width = Math.max(0, Math.min(100, soc)) + "%";
-    fill.className = "fill" + (soc <= 20 ? " low" : "");
-    var bp = num(bat.power);
-    var f = fmtPower(Math.abs(bp));
-    text("bat-state", bp > 1 ? "Discharging · " + f.v + " " + f.u
-      : bp < -1 ? "Charging · " + f.v + " " + f.u
+    style("bat-fill", "width", soc + "%");
+    cls("bat-fill", "bf" + (soc <= 20 ? " low" : ""));
+    var bp = num(bat.power), f = fmtPower(Math.abs(bp));
+    text("bat-state", bp > 1 ? "Discharging " + f.v + " " + f.u
+      : bp < -1 ? "Charging " + f.v + " " + f.u
       : "Idle");
-    var cap = num(bat.capacity);
-    text("bat-stored", cap > 0 ? (cap * soc / 100).toFixed(1) + " / " + cap.toFixed(1) + " kWh" : "");
+    var cap = num(bat.capacity), stored = cap * soc / 100;
+    text("bat-stored", cap > 0 ? stored.toFixed(1) + " / " + cap.toFixed(1) + " kWh" : "");
+    // Time to full / empty at the current rate. Only a rough guide (the rate moves with the sun
+    // and the house), so it's hidden for trickles and anything past a day.
+    var eta = "";
+    if (cap > 0 && Math.abs(bp) >= 50) {
+      var hours = (bp < 0 ? cap - stored : stored) / (Math.abs(bp) / 1000);
+      if (hours > 0 && hours < 24) eta = bp < 0 ? "full in ~" + fmtDur(hours * 3600) : "~" + fmtDur(hours * 3600) + " left";
+    }
+    text("bat-eta", eta);
   }
 
+  // The finished session to show while unplugged: EVCC keeps the live session values after an
+  // unplug, so prefer those; otherwise (e.g. after an EVCC restart) the newest row of the log.
+  function lastSession() {
+    var live = num(lpv("sessionEnergy")) / 1000;
+    var row = st._last;
+    if (live > 0) {
+      var sp = lpv("sessionSolarPercentage"), pr = lpv("sessionPrice");
+      return { energy: live, solar: sp != null ? num(sp) : null, price: pr != null ? num(pr) : null,
+        ended: unplugAt ? new Date(unplugAt) : row ? row.ended : null };
+    }
+    return row;
+  }
+  var SUMMARY_MS = 10 * 60 * 1000; // how long the "Session complete" summary stays up after an unplug
+
   function renderVehicle() {
+    var connected = !!lpv("connected");
+    var mode = uiMode();
+    show("veh-plugged", connected);
+    show("veh-unplugged", !connected);
+    show("modes-h", !connected);
+    if (connected) renderPlugged(mode); else renderUnplugged(mode);
+  }
+
+  function renderPlugged(mode) {
     text("veh-title", lpv("vehicleTitle") || lpv("title") || "Vehicle");
 
-    var connected = !!lpv("connected");
     var charging = !!lpv("charging");
-    var mode = uiMode();
     var soc = num(lpv("vehicleSoc"));
+    var limit = num(lpv("effectiveLimitSoc")) || num(lpv("limitSoc"));
 
+    // Reached its charge limit: plugged in and in a charging mode, but done - not "about to start".
+    var complete = !charging && soc > 0 && limit > 0 && soc >= limit;
     // "armed" = plugged in and set to a charging mode, but not yet drawing power.
-    var armed = connected && mode && mode !== "off" && !charging;
+    var armed = mode && mode !== "off" && !charging && !complete;
     // In Solar mode with no usable surplus, charging won't begin until the panels produce enough -
     // an open-ended wait, distinct from the brief enable delay after a mode change. EVCC's pvAction
     // is "enable" only when surplus is present and it is actually counting down to start.
     var solarWaiting = armed && mode === "pv" && lpv("pvAction") !== "enable";
 
-    var statusEl = document.getElementById("veh-status");
-    var label = charging ? "Charging"
+    var name = isManual() ? "Manual" : (MODE_NAMES[mode] || "");
+    text("veh-status", charging ? "Charging" + (name ? " · " + name : "")
+      : complete ? "Charged to " + limit + "%"
       : solarWaiting ? "Waiting for sun"
       : armed ? "Starting…"
-      : connected ? "Connected"
-      : "Disconnected";
-    statusEl.textContent = label;
-    statusEl.className = "status" + (charging ? " live" : armed ? " wait" : "");
+      : mode === "off" ? "Plugged in · Off"
+      : "Plugged in");
+    cls("veh-status", "pill" + (charging ? " live" : complete ? " done" : armed ? " wait" : ""));
 
     // Vehicle charge gauge: shown only when the car reports SoC.
     var reported = soc > 0;
@@ -452,24 +655,65 @@
     show("veh-soc-none", !reported);
     if (reported) {
       text("veh-soc-pct", soc + "%");
-      document.getElementById("veh-soc-fill").style.width = Math.min(100, soc) + "%";
-      var limit = num(lpv("effectiveLimitSoc")) || num(lpv("limitSoc"));
-      var tgt = document.getElementById("veh-soc-target");
-      if (limit > 0 && limit < 100) { tgt.hidden = false; tgt.style.left = limit + "%"; text("veh-limit", "limit " + limit + "%"); }
-      else { tgt.hidden = true; text("veh-limit", ""); }
+      style("veh-soc-fill", "width", Math.min(100, soc) + "%");
       var range = num(lpv("vehicleRange"));
-      text("veh-range", range > 0 ? "~" + Math.round(range) + " km range" : "");
+      text("veh-range", range > 0 ? " · ~" + Math.round(range) + " km" : "");
+      var showTgt = limit > 0 && limit < 100;
+      show("veh-soc-target", showTgt);
+      if (showTgt) style("veh-soc-target", "left", limit + "%");
+      // EVCC's estimate of the time left to reach the limit (seconds; tolerate nanoseconds).
+      var rem = num(lpv("chargeRemainingDuration"));
+      if (rem > 1e7) rem /= 1e9;
+      var parts = [];
+      if (limit > 0) parts.push("limit " + limit + "%");
+      if (charging && rem >= 60 && rem < 48 * 3600) parts.push("~" + fmtDur(rem));
+      text("veh-limit", parts.join(" · "));
     }
 
     var note = document.getElementById("charge-note");
     note.hidden = !armed;
-    note.textContent = solarWaiting
+    text("charge-note", solarWaiting
       ? "In Solar mode, charging starts once there's enough solar surplus."
-      : "Charging starts a short while after a mode change - this delay is normal.";
+      : "Charging starts a short while after a mode change - this delay is normal.");
 
     setPower("charge-v", "charge-u", num(lpv("chargePower")));
     var sess = num(lpv("sessionEnergy")) / 1000; // sessionEnergy is Wh
     text("sess-v", sess.toFixed(sess >= 10 ? 1 : 2));
+    var sp = lpv("sessionSolarPercentage");
+    setMix("sess-mix", "sess-mix-bar", "sess-mix-fill", sess > 0 && sp != null ? num(sp) : null);
+  }
+
+  function renderUnplugged(mode) {
+    var last = lastSession();
+    var recent = !!(unplugAt && Date.now() - unplugAt < SUMMARY_MS && last && last.energy > 0);
+
+    text("veh-empty-title", recent ? "Session complete" : "No car plugged in");
+    show("veh-empty-plug", !recent);
+    show("veh-empty-check", recent);
+    cls("veh-empty-icon", "big" + (recent ? " done" : ""));
+    show("veh-summary", recent);
+    if (recent) {
+      var bits = ["Added " + last.energy.toFixed(1) + " kWh"];
+      if (last.solar != null) bits.push(Math.round(last.solar) + "% solar");
+      if (last.price > 0) bits.push(curSym(get("currency")) + last.price.toFixed(2));
+      text("veh-summary", bits.join(" · "));
+    }
+
+    // What happens on the next plug-in.
+    var name = MODE_NAMES[mode] || "";
+    if (mode === "off") {
+      text("veh-empty-pre", "Charging is ");
+      text("veh-empty-post", " - pick a mode below before plugging in.");
+    } else {
+      text("veh-empty-pre", recent ? "Plug in again to charge in " : "Plug in to start - it will charge in ");
+      text("veh-empty-post", name ? " mode." : "");
+    }
+    text("veh-empty-mode", name);
+    cls("veh-empty-mode", "m-" + (mode || ""));
+
+    text("last-label", last && last.ended ? "Last session · " + fmtTime(last.ended) : "Last session");
+    text("last-v", last && last.energy > 0 ? last.energy.toFixed(last.energy >= 10 ? 1 : 2) : "–");
+    setMix("last-mix", "last-mix-bar", "last-mix-fill", last && last.energy > 0 ? last.solar : null);
     renderToday();
   }
 
@@ -512,7 +756,6 @@
 
     var manual = isManual();
     var marker = manualMarker();
-    var locked = !carConnected() && !dragging;
     var charging = !!lpv("charging");
     var phases = phasesNow();
     var card = document.getElementById("manual");
@@ -529,15 +772,15 @@
       var actual = charging ? (offered || (num(lpv("chargePower")) / (phases * VOLTS))) : 0;
       amps = Math.round(actual);
       kw = num(lpv("chargePower")) / 1000;      // real measured power
-      var mn = { off: "Off", pv: "Solar", minpv: "Slow", now: "Fast" }[mode] || "";
+      var mn = MODE_NAMES[mode] || "";
       hint = charging ? "following " + mn + " · grab to take over"
         : (mode === "off" ? "idle · grab to take over" : "waiting · grab to take over");
       card.classList.remove("active");
       text("m-name", "Charge current");
     }
 
-    if (locked) hint = "plug in the car to set the current";
-    card.classList.toggle("locked", locked);
+    // No car plugged in: EVCC can't apply a charge current, so the slider is hidden entirely.
+    card.hidden = !carConnected() && !dragging;
     text("m-hint", hint);
     text("m-amps", String(amps));
     text("m-kw", "≈ " + kw.toFixed(1) + " kW");
@@ -570,9 +813,12 @@
     return false;
   }
   function fitLayout(force) {
-    var note = document.getElementById("charge-note");
-    var key = [window.innerWidth, window.innerHeight, document.getElementById("battery-card").hidden,
-      document.getElementById("veh-soc-wrap").hidden, note.hidden, note.textContent].join("|");
+    var key = [window.innerWidth, window.innerHeight];
+    ["batrow", "veh-plugged", "veh-soc-wrap", "charge-note", "manual", "veh-summary"].forEach(function (id) {
+      key.push(document.getElementById(id).hidden);
+    });
+    key.push(document.getElementById("charge-note").textContent);
+    key = key.join("|");
     if (!force && key === fitKey) return;
     fitKey = key;
     var root = document.documentElement;
@@ -596,8 +842,25 @@
   function setConn(ok) { document.getElementById("conn").className = ok ? "ok" : ""; }
   function showOverlay(on) { document.getElementById("boot").hidden = !on; }
   function showBanner(on) { document.getElementById("reconnect").hidden = !on; }
+  // When this screen saw the car unplugged (ms), for the "Session complete" summary; 0 = not recently.
+  var unplugAt = 0, wasConnected = null, summaryTimer = null;
+  function trackPlug() {
+    var c = st[lpk("connected")];
+    if (c === undefined) return;
+    c = !!c;
+    if (wasConnected === true && !c) {
+      unplugAt = Date.now();
+      refreshToday(); // pick up the session row EVCC has just closed
+      clearTimeout(summaryTimer);
+      summaryTimer = setTimeout(function () { if (!dragging) renderAll(); }, SUMMARY_MS + 500);
+    } else if (c) {
+      unplugAt = 0;
+    }
+    wasConnected = c;
+  }
   function applyMsg(obj) {
     for (var k in obj) if (obj.hasOwnProperty(k)) st[k] = obj[k];
+    trackPlug();
     if (legacyCeiling && lpv("mode") !== undefined && lpv("maxCurrent") !== undefined) {
       var mc = num(lpv("maxCurrent"));
       if (lpv("mode") === "now" && mc === Math.floor(mc) && mc < legacyCeiling) post("maxcurrent/" + encodeManual(mc, legacyCeiling)).catch(function () {});
@@ -635,9 +898,11 @@
       .then(function (data) {
         var arr = Array.isArray(data) ? data : (data && data.result) || [];
         var now = new Date();
-        var sum = 0, open = false;
+        var sum = 0, open = false, last = null;
         for (var i = 0; i < arr.length; i++) {
           var s = arr[i];
+          // Newest finished session, for the "Last session" figures while unplugged.
+          if (s.finished && (!last || new Date(s.finished) > new Date(last.finished))) last = s;
           var ts = s.created || s.finished;
           if (!ts) continue;
           var d = new Date(ts);
@@ -648,7 +913,10 @@
         }
         st._todayKWh = sum;
         st._todayHasOpen = open;
-        renderToday();
+        st._last = last ? { energy: num(last.chargedEnergy), ended: new Date(last.finished),
+          solar: last.solarPercentage != null ? num(last.solarPercentage) : null,
+          price: last.price != null ? num(last.price) : null } : null;
+        if (hasData && !dragging) { renderVehicle(); fitLayout(false); }
       })
       .catch(function () { /* leave previous value */ });
   }
@@ -710,7 +978,7 @@
     function down(e) {
       if (e.cancelable) e.preventDefault();
       if (!num(lpv("maxCurrent"))) return; // no limits from EVCC yet: nothing to scale against
-      if (!carConnected()) return;          // no car: the slider is locked (see renderManual)
+      if (!carConnected()) return;          // no car: the slider is hidden (see renderManual)
       optGen++; // an earlier action's pending clear must not wipe this drag's state
       dragCeil = ceiling(); // fixed for the whole drag
       dragging = true;
