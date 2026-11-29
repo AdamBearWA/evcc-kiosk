@@ -562,6 +562,54 @@
   }
   function battery() { var b = get("battery"); return b && b.soc != null ? b : null; }
 
+  // Estimate overnight demand from a few air-conditioning cycles. Keep daytime solar
+  // and EV charging out of the average, since either can change the battery draw abruptly.
+  var BAT_WINDOW_MS = 45 * 60 * 1000;
+  var BAT_MIN_HISTORY_MS = 10 * 60 * 1000;
+  var BAT_MAX_GAP_MS = 5 * 60 * 1000;
+  var BAT_ACTIVE_W = 50;
+  var dischargeHistory = [], averageDischarge = null;
+  function resetDischargeHistory() {
+    dischargeHistory.length = 0;
+    averageDischarge = null;
+  }
+  function trackBatteryPower(obj) {
+    if (num(get("pvPower")) > BAT_ACTIVE_W || carPower() > BAT_ACTIVE_W) {
+      resetDischargeHistory();
+      return;
+    }
+    var now = Date.now();
+    var last = dischargeHistory[dischargeHistory.length - 1];
+    if (last && (now < last.at || now - last.at > BAT_MAX_GAP_MS)) {
+      resetDischargeHistory();
+      last = null;
+    }
+    if (!obj.hasOwnProperty("battery")) return;
+    var bat = battery();
+    var watts = bat && bat.power != null && bat.power !== "" ? Number(bat.power) : NaN;
+    if (!isFinite(watts) || watts <= -BAT_ACTIVE_W) {
+      resetDischargeHistory();
+      return;
+    }
+
+    var cutoff = now - BAT_WINDOW_MS;
+    var sample = { at: now, watts: Math.max(0, watts) };
+    if (last && now === last.at) dischargeHistory[dischargeHistory.length - 1] = sample;
+    else dischargeHistory.push(sample);
+    while (dischargeHistory.length > 1 && dischargeHistory[1].at <= cutoff) dischargeHistory.shift();
+
+    // Weight readings by how long each held, including idle periods between cycles.
+    // Clip the first interval to the window so irregular EVCC updates have the right weight.
+    var duration = now - Math.max(cutoff, dischargeHistory[0].at);
+    if (duration < BAT_MIN_HISTORY_MS) return;
+    var wattMs = 0;
+    for (var i = 1; i < dischargeHistory.length; i++) {
+      var previous = dischargeHistory[i - 1];
+      wattMs += previous.watts * (dischargeHistory[i].at - Math.max(cutoff, previous.at));
+    }
+    averageDischarge = wattMs / duration;
+  }
+
   // Class of an SVG element (className is an object there, so go through the attribute).
   function svgCls(id, c) { var el = document.getElementById(id); if (el && el.getAttribute("class") !== c) el.setAttribute("class", c); }
   function attr(id, name, v) { var el = document.getElementById(id); if (el && el.getAttribute(name) !== v) el.setAttribute(name, v); }
@@ -647,11 +695,12 @@
       : "idle");
     var cap = num(bat.capacity), stored = cap * soc / 100;
     text("bat-stored", cap > 0 ? stored.toFixed(1) + " / " + cap.toFixed(1) + " kWh" : soc + "%");
-    // Time to full / empty at the current rate. Only a rough guide (the rate moves with the sun
-    // and the house), so it's hidden for trickles and anything past a day.
+    // Use the recent average for overnight discharge once there is enough history.
+    // Charging and discharge without usable history use the current rate.
     var eta = "";
-    if (cap > 0 && Math.abs(bp) >= 50) {
-      var hours = (bp < 0 ? cap - stored : stored) / (Math.abs(bp) / 1000);
+    if (cap > 0 && Math.abs(bp) >= BAT_ACTIVE_W) {
+      var rate = bp > 0 && averageDischarge !== null ? averageDischarge : Math.abs(bp);
+      var hours = (bp < 0 ? cap - stored : stored) / (rate / 1000);
       if (hours > 0 && hours < 24) eta = bp < 0 ? "full in ~" + fmtDur(hours * 3600) : "~" + fmtDur(hours * 3600) + " left";
     }
     text("bat-eta", eta);
@@ -924,6 +973,7 @@
   }
   function applyMsg(obj) {
     for (var k in obj) if (obj.hasOwnProperty(k)) st[k] = obj[k];
+    trackBatteryPower(obj);
     trackPlug();
     if (legacyCeiling && lpv("mode") !== undefined && lpv("maxCurrent") !== undefined) {
       var mc = num(lpv("maxCurrent"));
@@ -938,6 +988,7 @@
     else renderAll();
   }
   function onDisconnected() {
+    resetDischargeHistory();
     // Before any data has loaded (cold boot / EVCC not up yet) keep the full "connecting" overlay;
     // after data, show only a thin banner so the last-known values stay visible.
     if (hasData) showBanner(true); else showOverlay(true);
