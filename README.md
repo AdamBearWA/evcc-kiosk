@@ -2,7 +2,7 @@
 Configuration for a Raspberry Pi Zero 2 W with a Waveshare ZERO-DISP-7a display running EVCC server and a custom lightweight UI in kiosk mode
 
 <p>
-  <img src="docs/screenshot.png" alt="The custom EVCC kiosk UI in portrait while charging: solar, grid, battery and home tiles, from/to energy-flow bars, a home-battery gauge, the vehicle's charge and session mix, charge-mode buttons, and a manual charge-current slider" width="260">
+  <img src="docs/screenshot.png" alt="The custom EVCC kiosk UI in portrait while charging: an illustrated house with roof solar panels, grid pylon, wall battery and the car in a carport, with dots flowing along the wires in the direction power moves, the vehicle's charge and session mix, charge-mode buttons, and a manual charge-current slider" width="260">
   <img src="docs/screenshot-unplugged.png" alt="The kiosk UI with no car plugged in: the vehicle card shows which mode the next charge will use and the last session's energy and solar share, and the charge-current slider is hidden" width="260">
   <img src="docs/screenshot-connecting.png" alt="The connecting notice shown on a cold boot until the EVCC server responds" width="260">
 </p>
@@ -98,7 +98,8 @@ The local display therefore runs a **custom lightweight UI** instead (see below)
 
 The local display loads a purpose-built page, `kiosk/index.html`, installed to `/var/www/kiosk/index.html` and served by nginx on `http://localhost:8080/`:
 
-* **Plain DOM, inline CSS, vanilla JS** — no framework, no animation, no charts. The energy-flow bars are plain coloured `div`s sized with flexbox, and the only SVG is a set of static line icons drawn once. Each update rewrites a few text nodes and widths, so a touch is a trivial repaint rather than a full re-render.
+* **Plain DOM, inline CSS, vanilla JS** — no framework, no charts. Each update rewrites a few text nodes and attributes, so a touch is a trivial repaint rather than a full re-render.
+* **One small, throttled animation** — the house scene is a single inline SVG whose power flows are dots moving along each wire (a dashed stroke with an animated offset). To stay light on the Pi Zero, the dots step at about 10 frames a second instead of 60, wires with no power don't animate, and the animation pauses while a finger is on the screen.
 * **Talks to EVCC through nginx** — it streams live updates over the `/ws` websocket, reads `/api/sessions`, and posts charge-mode changes to `/api/loadpoints/{id}/...`. nginx (`nginx-light`, one worker) proxies `/api/` and `/ws` to EVCC on `:7070` and drops the `Origin` header: since 0.320, EVCC rejects websockets from any other origin and sends no CORS headers, so the page can no longer talk to `:7070` directly.
 * **No external/CDN assets** — fully self-contained for an offline kiosk.
 * **Connection-aware** — shows a *Connecting to EVCC…* notice on startup or while the server is unavailable, then reveals the dashboard once live data arrives, so it never displays a screen of misleading zeros.

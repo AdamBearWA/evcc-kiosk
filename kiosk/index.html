@@ -57,66 +57,57 @@
   svg.i { width: 1.6rem; height: 1.6rem; fill: none; stroke: currentColor; stroke-width: 2;
     stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
 
-  /* Cards take their content's height and may shrink (min-height:0 + overflow:hidden) so a busy
-     state never pushes the mode buttons off-screen - the cards absorb the squeeze, the buttons do
-     not. Spare height (e.g. with no car plugged in and the slider hidden) goes to the buttons. */
+  /* Cards take their content's height. When the panel is short of room only the energy card
+     shrinks (its house scene scales down); the vehicle card and the buttons keep their size, and
+     if even that doesn't fit, fitLayout steps the type down. Spare height (e.g. with no car
+     plugged in and the slider hidden) goes to the buttons. */
   .card { background: var(--card); border-radius: 0.7rem; padding: 0.7rem; border: 1px solid var(--line);
     display: flex; flex-direction: column; justify-content: space-between; gap: 0.5rem;
     min-height: 0; overflow: hidden; flex: 0 1 auto; }
 
-  /* -- energy: source tiles, from/to flow bars, home battery, price line -- */
-  .nodes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.45rem; }
-  .nodes.three { grid-template-columns: repeat(3, 1fr); }
-  .node { background: var(--card-hi); border-radius: 0.55rem; padding: 0.5rem 0.25rem 0.45rem;
-    text-align: center; border-top: 3px solid var(--idle); color: var(--muted); }
-  .node .ic { width: 2.3rem; height: 2.3rem; border-radius: 50%; margin: 0 auto 0.3rem;
-    display: flex; align-items: center; justify-content: center; background: rgba(139,151,166,.15); }
-  .node .v { font-size: 1.35rem; font-weight: 800; line-height: 1; color: var(--text); }
-  .node .u { font-size: 0.75rem; color: var(--muted); font-weight: 500; margin-left: 0.1rem; }
-  .node .s { font-size: 0.72rem; margin-top: 0.25rem; font-weight: 600; }
-  .node.c-solar  { border-top-color: var(--solar);  color: var(--solar); }
-  .node.c-import { border-top-color: var(--import); color: var(--import); }
-  .node.c-export { border-top-color: var(--export); color: var(--export); }
-  .node.c-bat    { border-top-color: var(--bat);    color: var(--bat); }
-  .node.c-home   { border-top-color: var(--home);   color: var(--home); }
-  .node.c-solar .ic  { background: rgba(245,184,61,.18); }
-  .node.c-import .ic { background: rgba(255,107,94,.18); }
-  .node.c-export .ic { background: rgba(52,199,89,.18); }
-  .node.c-bat .ic    { background: rgba(167,139,250,.18); }
-  .node.c-home .ic   { background: rgba(201,211,222,.14); }
+  /* -- energy: the house scene, battery line and price line --
+     The scene is one inline SVG. Power moves as round dots along each wire: a dashed stroke
+     ("0 14" with round caps) whose stroke-dashoffset loops by two dash periods, so the loop is
+     seamless and animation-direction:reverse flips the flow. To keep the Pi Zero's CPU free the
+     dots step at ~10 fps (steps(), set per flow from JS) rather than gliding at 60, hidden flows
+     don't animate at all, and everything pauses while a finger is on the screen. */
+  #energy { flex: 0 1 auto; padding: 0.3rem 0.3rem 0.5rem; gap: 0.4rem; }
+  /* Its height is set from its width in JS (the viewBox's 600:316 ratio); it is the one thing that shrinks
+     to make room, e.g. for the slider when a car is plugged in. */
+  .scene-wrap { position: relative; flex: 0 1 auto; min-height: 10rem; }
+  #scene { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+  #scene text { font-family: "DejaVu Sans", Arial, sans-serif; }
+  #scene .sv { font-size: 21px; font-weight: 800; fill: var(--text); text-anchor: middle; }
+  #scene .sd { font-size: 14.5px; font-weight: 600; text-anchor: middle; fill: var(--muted); }
+  .outline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .track { fill: none; stroke-width: 4; stroke-linecap: round; opacity: 0.16; }
+  .flow { fill: none; stroke-width: 6.5; stroke-linecap: round; stroke-dasharray: 0 14;
+    animation: flow 1s linear infinite; }
+  .flow.rev { animation-direction: reverse; }
+  .flow.off { display: none; }
+  .touching .flow { animation-play-state: paused; }
+  @keyframes flow { to { stroke-dashoffset: -28; } }
+  .c-solar { stroke: var(--solar); } .c-import { stroke: var(--import); } .c-export { stroke: var(--export); }
+  .c-bat { stroke: var(--bat); } .c-car { stroke: var(--car); } .c-idle { stroke: var(--muted); }
+  #scene .t-solar { fill: var(--solar); } #scene .t-import { fill: var(--import); } #scene .t-export { fill: var(--export); }
+  #scene .t-bat { fill: var(--bat); } #scene .t-car { fill: var(--car); }
+  #moon { display: none; }
+  .night #sun { display: none; }
+  .night #moon { display: inline; }
+  .panel-fill { fill: #24508a; }
+  .night .panel-fill { fill: #142236; }
+  .win { fill: #2b2a1a; }
+  .night .win { fill: #f0c45a; }
+  .nocar #car, .nocar #cable, .nocar #tr-car { display: none; }
+  .nobat #scene-bat { display: none; }
 
-  .flow { display: flex; flex-direction: column; gap: 0.35rem; }
-  .frow { display: flex; align-items: center; gap: 0.5rem; }
-  .frow .fl { width: 2.6rem; flex: 0 0 auto; font-size: 0.75rem; color: var(--muted); font-weight: 600; text-align: right; }
-  .bar { flex: 1; display: flex; height: 1.55rem; border-radius: 0.45rem; overflow: hidden; background: #0c1015; }
-  .bar span { flex: 0 0 0; min-width: 0; display: flex; align-items: center; justify-content: center;
-    font-size: 0.68rem; font-weight: 700; color: #0b0e12; white-space: nowrap; overflow: hidden;
-    border-right: 2px solid var(--card); }
-  .bar span:last-child { border-right: 0; }
-  .seg-solar { background: var(--solar); }
-  .seg-bat { background: var(--bat); }
-  .seg-grid { background: var(--import); }
-  .seg-home { background: var(--home); }
-  .seg-car { background: var(--car); }
-  .seg-export { background: var(--export); }
-
-  .batrow { display: flex; align-items: center; gap: 0.6rem; color: var(--bat); }
-  .batt { position: relative; flex: 1; height: 2.1rem; border: 2px solid var(--muted); border-radius: 0.4rem;
-    padding: 2px; margin-right: 0.35rem; }
-  .batt::after { content: ""; position: absolute; right: -0.45rem; top: 0.5rem; bottom: 0.5rem; width: 0.3rem;
-    background: var(--muted); border-radius: 0 0.2rem 0.2rem 0; }
-  .batt .bf { height: 100%; width: 0; border-radius: 0.2rem; background: linear-gradient(90deg, #7c5ce0, var(--bat)); }
-  .batt .bf.low { background: linear-gradient(90deg, #c2562f, #e8804a); }
-  .batt .bt { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    font-weight: 800; font-size: 1.05rem; color: var(--text); text-shadow: 0 1px 3px #000; }
-  .batmeta { font-size: 0.78rem; color: var(--muted); text-align: right; line-height: 1.35; min-width: 7.5rem; }
-  .batmeta b { color: var(--bat); }
-
-  .prices { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted);
-    border-top: 1px solid var(--line); padding-top: 0.45rem; }
-  .prices b { color: var(--text); margin-left: 0.25rem; }
+  .eline { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted); padding: 0 0.45rem; }
+  .eline b { color: var(--text); margin-left: 0.25rem; }
+  .eline .bat b { color: var(--bat); margin-left: 0; }
+  .prices { border-top: 1px solid var(--line); padding-top: 0.45rem; }
 
   /* -- vehicle -- */
+  #vehicle { flex-shrink: 0; }
   .vwrap { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: space-between; gap: 0.5rem; }
   .vhead { display: flex; align-items: center; gap: 0.55rem; color: var(--car); }
   .vhead .vn { font-size: 1.2rem; font-weight: 700; flex: 1; color: var(--text);
@@ -252,9 +243,7 @@
   <!-- Line icons, defined once and referenced with <use>. -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
     <symbol id="ic-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></symbol>
-    <symbol id="ic-pylon" viewBox="0 0 24 24"><path d="M8 22 12 3l4 19M9.5 15h5M10.3 10h3.4M5 7h14M7 7l-1 3M17 7l1 3M9 22l6-7M15 22l-6-7"/></symbol>
     <symbol id="ic-home" viewBox="0 0 24 24"><path d="M3 11 12 3.5 21 11M5.5 9v11.5h13V9M10 20.5v-6h4v6"/></symbol>
-    <symbol id="ic-bat" viewBox="0 0 24 24"><rect x="2.5" y="7" width="17" height="10" rx="2"/><path d="M21.5 10.5v3M6 10v4M9.5 10v4"/></symbol>
     <symbol id="ic-car" viewBox="0 0 24 24"><path d="M3 16.5v-4l2.2-5A2 2 0 0 1 7 6.3h10a2 2 0 0 1 1.8 1.2l2.2 5v4M3 12.5h18M3 16.5h18v2h-3v-2M6 18.5H3v-2"/><circle cx="7" cy="14.5" r=".6"/><circle cx="17" cy="14.5" r=".6"/></symbol>
     <symbol id="ic-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5M6.5 7h11v4a5.5 5.5 0 0 1-11 0zM12 16.5V22"/></symbol>
     <symbol id="ic-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
@@ -269,29 +258,77 @@
   </header>
 
   <section class="card" id="energy">
-    <div class="nodes" id="nodes">
-      <div class="node" id="n-pv"><div class="ic"><svg class="i"><use xlink:href="#ic-sun"/></svg></div><div class="v"><span id="pv-v">–</span><span class="u" id="pv-u">W</span></div><div class="s" id="pv-s">Solar</div></div>
-      <div class="node" id="n-grid"><div class="ic"><svg class="i"><use xlink:href="#ic-pylon"/></svg></div><div class="v"><span id="grid-v">–</span><span class="u" id="grid-u">W</span></div><div class="s" id="grid-s">Grid</div></div>
-      <div class="node" id="n-bat" hidden><div class="ic"><svg class="i"><use xlink:href="#ic-bat"/></svg></div><div class="v"><span id="batp-v">–</span><span class="u" id="batp-u">W</span></div><div class="s" id="batp-s">Battery</div></div>
-      <div class="node c-home" id="n-home"><div class="ic"><svg class="i"><use xlink:href="#ic-home"/></svg></div><div class="v"><span id="home-v">–</span><span class="u" id="home-u">W</span></div><div class="s">Home</div></div>
+    <div class="scene-wrap" id="scene-wrap">
+    <svg id="scene" viewBox="0 106 600 316" aria-label="Energy flow">
+      <!-- sky -->
+      <g id="sun" transform="translate(10 92)"><circle cx="530" cy="62" r="38" fill="#f5b83d" opacity=".12"/>
+        <circle cx="530" cy="62" r="19" fill="#f5b83d"/>
+        <path d="M530 28v-9M530 96v9M496 62h-9M564 62h9M506 38l-6-6M554 86l6 6M506 86l-6 6M554 38l6-6" stroke="#f5b83d" stroke-width="3.5" stroke-linecap="round"/></g>
+      <g id="moon" transform="translate(5 92)"><path d="M540 40a24 24 0 1 0 14 40a19 19 0 1 1-14-40z" fill="#c9d3de"/>
+        <circle cx="480" cy="30" r="1.6" fill="#c9d3de"/><circle cx="455" cy="85" r="1.2" fill="#c9d3de"/><circle cx="580" cy="100" r="1.4" fill="#c9d3de"/></g>
+
+      <path d="M8 372H592" stroke="#2a323e" stroke-width="2"/>
+
+      <!-- grid pylon -->
+      <path class="outline" stroke="#8b97a6" stroke-width="2.5" d="M48 372 70 150 92 372M40 170H100M46 188H94M57 300H83M61 250H79M65 205H75M57 300 79 250M83 300 61 250M61 250 75 205M79 250 65 205"/>
+
+      <!-- house with roof panels -->
+      <rect x="205" y="236" width="190" height="136" fill="#1f2630" stroke="#3a4452" stroke-width="2"/>
+      <polygon points="188,239 240,154 360,154 412,239" fill="#2a323e" stroke="#3a4452" stroke-width="2"/>
+      <polygon class="panel-fill" points="207,229 248,163 352,163 393,229" stroke="#4aa8ff" stroke-width="1.5"/>
+      <path d="M274 163 253.5 229M300 163V229M326 163 346.5 229M227.5 196H372.5" stroke="#4aa8ff" stroke-width="1.2" opacity=".7"/>
+      <rect class="win" x="222" y="334" width="34" height="26" rx="2"/>
+      <rect x="348" y="314" width="30" height="58" fill="#171c24" stroke="#3a4452" stroke-width="2"/>
+
+      <!-- home battery, wall mounted -->
+      <g id="scene-bat">
+        <rect x="158" y="292" width="32" height="70" rx="5" fill="#1f2630" stroke="#a78bfa" stroke-width="2"/>
+        <rect id="bat-fill" x="162" y="358" width="24" height="0" rx="2" fill="#a78bfa" opacity=".85"/>
+        <rect x="168" y="287" width="12" height="5" rx="1.5" fill="#a78bfa"/>
+        <path class="track c-bat" d="M190 322 277 293"/>
+        <path class="flow c-bat off" id="f-bat" d="M190 322 277 293"/>
+        <text x="184" y="397" class="sv"><tspan id="bat-soc">–</tspan>%</text>
+        <text x="184" y="416" class="sd t-bat" id="l-bat-d"></text>
+      </g>
+
+      <!-- carport + charger + car -->
+      <path d="M432 274 596 262M440 273V372M586 263V372" stroke="#3a4452" stroke-width="4" stroke-linecap="round"/>
+      <rect x="446" y="304" width="15" height="42" rx="3" fill="#1f2630" stroke="#4aa8ff" stroke-width="2"/>
+      <circle id="charger-led" cx="453.5" cy="314" r="3" fill="#4a5562"/>
+      <g id="car">
+        <path d="M470 360V346q2-11 15-13l15-13q5-5 15-5h30q10 0 17 8l10 10q12 2 13 14v13z" fill="#2f7fd6" stroke="#4aa8ff" stroke-width="2"/>
+        <path d="M497 333l11-10q3-2 8-2h12v12zM533 321h12q6 0 10 5l7 7h-29z" fill="#0e1116" opacity=".75"/>
+        <circle cx="492" cy="362" r="9" fill="#0e1116" stroke="#8b97a6" stroke-width="3"/>
+        <circle cx="560" cy="362" r="9" fill="#0e1116" stroke="#8b97a6" stroke-width="3"/>
+      </g>
+      <path id="cable" d="M454 346q4 18 18 4" class="outline" stroke="#8b97a6" stroke-width="3"/>
+
+      <!-- flows: drawn source -> house (solar, grid, battery above) and house -> car -->
+      <path class="track c-solar" d="M300 196V256"/>
+      <path class="track c-idle" id="tr-grid" d="M100 172Q150 232 206 250L277 279"/>
+      <path class="track c-car" id="tr-car" d="M323 287 446 316"/>
+      <path class="flow c-solar off" id="f-pv" d="M300 196V256"/>
+      <path class="flow off" id="f-grid" d="M100 172Q150 232 206 250L277 279"/>
+      <path class="flow c-car off" id="f-car" d="M323 287 446 316"/>
+
+      <!-- home hub -->
+      <circle cx="300" cy="282" r="23" fill="#171c24" stroke="#c9d3de" stroke-width="2"/>
+      <svg x="287" y="269" width="26" height="26" class="outline" stroke="#c9d3de" stroke-width="2"><use xlink:href="#ic-home"/></svg>
+
+      <!-- readings -->
+      <text x="300" y="127" class="sv" id="pv-v">–</text>
+      <text x="300" y="146" class="sd" id="pv-s">solar</text>
+      <text x="62" y="397" class="sv" id="grid-v">–</text>
+      <text x="62" y="416" class="sd" id="grid-s">grid</text>
+      <text x="300" y="397" class="sv" id="home-v">–</text>
+      <text x="300" y="416" class="sd">home</text>
+      <text x="515" y="397" class="sv" id="car-v">–</text>
+      <text x="515" y="416" class="sd" id="car-s"></text>
+    </svg>
     </div>
 
-    <div class="flow">
-      <div class="frow"><span class="fl">From</span><div class="bar">
-        <span class="seg-solar" id="fs-solar"></span><span class="seg-bat" id="fs-bat"></span><span class="seg-grid" id="fs-grid"></span>
-      </div></div>
-      <div class="frow"><span class="fl">To</span><div class="bar">
-        <span class="seg-home" id="fu-home"></span><span class="seg-car" id="fu-car"></span><span class="seg-bat" id="fu-bat"></span><span class="seg-export" id="fu-export"></span>
-      </div></div>
-    </div>
-
-    <div class="batrow" id="batrow" hidden>
-      <svg class="i"><use xlink:href="#ic-bat"/></svg>
-      <div class="batt"><div class="bf" id="bat-fill"></div><div class="bt"><span id="bat-soc">–</span>%</div></div>
-      <div class="batmeta"><b id="bat-state">–</b><br><span id="bat-stored"></span><br><span id="bat-eta"></span></div>
-    </div>
-
-    <div class="prices">
+    <div class="eline" id="batline" hidden><span class="bat"><b>Battery</b> <span id="bat-stored"></span></span><span id="bat-eta"></span></div>
+    <div class="eline prices">
       <span>Solar 30d<b id="stat-solar">–</b></span>
       <span>Import<b id="stat-import">–</b></span>
       <span>Feed-in<b id="stat-feedin">–</b></span>
@@ -525,14 +562,22 @@
   }
   function battery() { var b = get("battery"); return b && b.soc != null ? b : null; }
 
-  // One segment of a flow bar: its share of the bar's total, labelled when there's room for it.
-  function setSeg(id, w, total, label) {
-    var on = w > 0 && total > 0;
-    style(id, "display", on ? "" : "none");
-    if (!on) return;
-    var pct = w / total * 100;
-    style(id, "flexGrow", String(Math.round(pct * 10) / 10));
-    text(id, pct >= 18 ? label + " " + Math.round(pct) + "%" : pct >= 9 ? Math.round(pct) + "%" : "");
+  // Class of an SVG element (className is an object there, so go through the attribute).
+  function svgCls(id, c) { var el = document.getElementById(id); if (el && el.getAttribute("class") !== c) el.setAttribute("class", c); }
+  function attr(id, name, v) { var el = document.getElementById(id); if (el && el.getAttribute(name) !== v) el.setAttribute(name, v); }
+
+  // One animated wire. The dots speed up with power on a log scale (so 500 W still visibly moves
+  // and 11 kW isn't a blur); one loop moves them 28px, so the loop time is 28 / speed. steps()
+  // holds each position for ~1/FLOW_FPS s, so the Pi repaints the wire ~10 times a second.
+  var FLOW_FPS = 10;
+  function setFlow(id, w, reverse, colour) {
+    var a = Math.abs(w);
+    if (a < 20) { svgCls(id, "flow off"); return; }
+    var speed = 18 + 26 * Math.log(1 + a / 1000) / Math.LN2;   // px per second
+    var dur = 28 / speed;
+    svgCls(id, "flow " + colour + (reverse ? " rev" : ""));
+    style(id, "animationDuration", dur.toFixed(2) + "s");
+    style(id, "animationTimingFunction", "steps(" + Math.max(2, Math.round(dur * FLOW_FPS)) + ")");
   }
 
   // -- renderers (update text nodes only; structure never re-rendered) -----
@@ -542,56 +587,63 @@
     var gp = grid ? num(grid.power) : 0;                 // + import, - export
     var bat = battery();
     var bp = bat ? num(bat.power) : 0;                   // + discharge, - charge
-    var home = num(get("homePower"));
     var car = carPower();
+    var connected = !!lpv("connected");
+    var sun = pv > 10;
 
-    setPower("pv-v", "pv-u", pv);
-    text("pv-s", pv > 10 ? "Solar" : "No sun");
-    cls("n-pv", "node" + (pv > 10 ? " c-solar" : ""));
+    svgCls("scene", (sun ? "" : "night ") + (connected ? "" : "nocar ") + (bat ? "" : "nobat"));
 
-    setPower("grid-v", "grid-u", Math.abs(gp));
-    text("grid-s", gp > 1 ? "Importing" : gp < -1 ? "Exporting" : "Grid");
-    cls("n-grid", "node" + (gp > 1 ? " c-import" : gp < -1 ? " c-export" : ""));
+    // Paths run from each source into the house, and from the house out to the car, so export
+    // and battery charging play the dots in reverse.
+    setFlow("f-pv", pv, false, "c-solar");
+    text("pv-v", sun ? fmtPower(pv).v + " " + fmtPower(pv).u : "0 W");
+    text("pv-s", sun ? "solar" : "no sun");
+    svgCls("pv-s", "sd" + (sun ? " t-solar" : ""));
 
-    show("n-bat", !!bat);
-    cls("nodes", bat ? "nodes" : "nodes three");
-    if (bat) {
-      setPower("batp-v", "batp-u", Math.abs(bp));
-      text("batp-s", bp > 1 ? "Supplying" : bp < -1 ? "Storing" : "Battery");
-      cls("n-bat", "node" + (Math.abs(bp) > 1 ? " c-bat" : ""));
-    }
+    var imp = gp > 1, exp = gp < -1, gc = imp ? "c-import" : exp ? "c-export" : "c-idle";
+    setFlow("f-grid", gp, exp, gc);
+    svgCls("tr-grid", "track " + gc);
+    var g = fmtPower(Math.abs(gp));
+    text("grid-v", g.v + " " + g.u);
+    text("grid-s", imp ? "importing" : exp ? "exporting" : "grid");
+    svgCls("grid-s", "sd" + (imp ? " t-import" : exp ? " t-export" : ""));
 
-    setPower("home-v", "home-u", home);
+    var h = fmtPower(num(get("homePower")));
+    text("home-v", h.v + " " + h.u);
 
-    // From -> To. Each bar is scaled to its own total, so a small metering mismatch between the
-    // two sides never shows as a gap.
-    var sGrid = gp > 0 ? gp : 0, sBat = bp > 0 ? bp : 0;
-    var srcTotal = pv + sBat + sGrid;
-    setSeg("fs-solar", pv, srcTotal, "Solar");
-    setSeg("fs-bat", sBat, srcTotal, "Battery");
-    setSeg("fs-grid", sGrid, srcTotal, "Grid");
-    var uBat = bp < 0 ? -bp : 0, uExp = gp < 0 ? -gp : 0;
-    var useTotal = home + car + uBat + uExp;
-    setSeg("fu-home", home, useTotal, "Home");
-    setSeg("fu-car", car, useTotal, "Car");
-    setSeg("fu-bat", uBat, useTotal, "Battery");
-    setSeg("fu-export", uExp, useTotal, "Export");
+    setFlow("f-car", connected ? car : 0, false, "c-car");
+    var charging = !!lpv("charging");
+    var soc = num(lpv("vehicleSoc"));
+    var limit = num(lpv("effectiveLimitSoc")) || num(lpv("limitSoc"));
+    var c = fmtPower(car);
+    text("car-v", connected ? c.v + " " + c.u : "–");
+    text("car-s", !connected ? "no car"
+      : charging ? "charging" + (soc > 0 ? " · " + soc + "%" : "")
+      : soc > 0 && limit > 0 && soc >= limit ? "charged · " + soc + "%"
+      : "plugged in");
+    svgCls("car-s", "sd" + (connected ? " t-car" : ""));
+    attr("charger-led", "fill", charging ? "#34c759" : connected ? "#4aa8ff" : "#4a5562");
+
+    if (bat) setFlow("f-bat", bp, bp < 0, "c-bat");
+    else svgCls("f-bat", "flow off");
   }
 
   function renderBattery() {
     var bat = battery();
-    show("batrow", !!bat);
+    show("batline", !!bat);
     if (!bat) return;
     var soc = Math.max(0, Math.min(100, Math.round(num(bat.soc))));
     text("bat-soc", String(soc));
-    style("bat-fill", "width", soc + "%");
-    cls("bat-fill", "bf" + (soc <= 20 ? " low" : ""));
+    var hpx = (58 * soc / 100).toFixed(1);
+    attr("bat-fill", "height", hpx);
+    attr("bat-fill", "y", (358 - hpx).toFixed(1));
+    attr("bat-fill", "fill", soc <= 20 ? "#e8804a" : "#a78bfa");
     var bp = num(bat.power), f = fmtPower(Math.abs(bp));
-    text("bat-state", bp > 1 ? "Discharging " + f.v + " " + f.u
-      : bp < -1 ? "Charging " + f.v + " " + f.u
-      : "Idle");
+    text("l-bat-d", bp > 1 ? "supplying " + f.v + " " + f.u
+      : bp < -1 ? "storing " + f.v + " " + f.u
+      : "idle");
     var cap = num(bat.capacity), stored = cap * soc / 100;
-    text("bat-stored", cap > 0 ? stored.toFixed(1) + " / " + cap.toFixed(1) + " kWh" : "");
+    text("bat-stored", cap > 0 ? stored.toFixed(1) + " / " + cap.toFixed(1) + " kWh" : soc + "%");
     // Time to full / empty at the current rate. Only a rough guide (the rate moves with the sun
     // and the house), so it's hidden for trickles and anything past a day.
     var eta = "";
@@ -807,15 +859,22 @@
   // window resizes, so a normal frame costs no layout work.
   var fitKey = "";
   function clipped() {
+    var body = document.body;
+    if (body.scrollHeight > body.clientHeight + 1) return true; // pushed something off-screen
     var cards = document.querySelectorAll(".card");
     for (var i = 0; i < cards.length; i++) {
       if (!cards[i].hidden && cards[i].scrollHeight > cards[i].clientHeight + 1) return true;
     }
     return false;
   }
+  // The scene's full height follows its width (the SVG viewBox's 600:316); flexbox shrinks it from there.
+  function sizeScene() {
+    var wrap = document.getElementById("scene-wrap");
+    wrap.style.height = Math.round(wrap.clientWidth * 316 / 600) + "px";
+  }
   function fitLayout(force) {
     var key = [window.innerWidth, window.innerHeight];
-    ["batrow", "veh-plugged", "veh-soc-wrap", "charge-note", "manual", "veh-summary"].forEach(function (id) {
+    ["batline", "veh-plugged", "veh-soc-wrap", "charge-note", "manual", "veh-summary"].forEach(function (id) {
       key.push(document.getElementById(id).hidden);
     });
     key.push(document.getElementById("charge-note").textContent);
@@ -824,6 +883,7 @@
     fitKey = key;
     var root = document.documentElement;
     root.style.fontSize = "";
+    sizeScene();
     var size = parseFloat(getComputedStyle(root).fontSize);
     while (clipped() && size > 12) { size -= 0.5; root.style.fontSize = size + "px"; }
   }
@@ -1020,6 +1080,15 @@
   } catch (e) {}
   initButtons();
   initManual();
+  // Freeze the flow animation while a finger is on the screen, so a touch never competes with it.
+  (function () {
+    function on() { document.body.classList.add("touching"); }
+    function off() { document.body.classList.remove("touching"); }
+    var ev = window.PointerEvent ? ["pointerdown", "pointerup", "pointercancel"] : ["touchstart", "touchend", "touchcancel"];
+    window.addEventListener(ev[0], on, { passive: true });
+    window.addEventListener(ev[1], off, { passive: true });
+    window.addEventListener(ev[2], off, { passive: true });
+  })();
   window.addEventListener("resize", function () { fitLayout(true); });
   updateClock();
   setInterval(updateClock, 10000);
