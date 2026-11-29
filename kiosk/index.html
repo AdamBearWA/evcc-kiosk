@@ -567,17 +567,20 @@
   function attr(id, name, v) { var el = document.getElementById(id); if (el && el.getAttribute(name) !== v) el.setAttribute(name, v); }
 
   // One animated wire. The dots speed up with power on a log scale (so 500 W still visibly moves
-  // and 11 kW isn't a blur); one loop moves them 28px, so the loop time is 28 / speed. steps()
-  // holds each position for ~1/FLOW_FPS s, so the Pi repaints the wire ~10 times a second.
-  var FLOW_FPS = 10;
+  // and 22 kW isn't a blur); one loop moves them 28px (two 14px dot gaps), so the loop time is
+  // 28 / speed. steps() makes the Pi repaint the wire only ~10 times a second - but every step
+  // must stay well under half a dot gap, or the eye pairs each dot with the one behind it and
+  // the flow appears to run backwards (the wagon-wheel effect). So a loop always has at least 6
+  // steps (4.7px each), and the speed is capped so fast flows still repaint at most ~15 fps.
+  var FLOW_FPS = 10, MIN_STEPS = 6, MAX_SPEED = 70; // px per second
   function setFlow(id, w, reverse, colour) {
     var a = Math.abs(w);
     if (a < 20) { svgCls(id, "flow off"); return; }
-    var speed = 18 + 26 * Math.log(1 + a / 1000) / Math.LN2;   // px per second
+    var speed = Math.min(MAX_SPEED, 15 + 12 * Math.log(1 + a / 1000) / Math.LN2);
     var dur = 28 / speed;
     svgCls(id, "flow " + colour + (reverse ? " rev" : ""));
     style(id, "animationDuration", dur.toFixed(2) + "s");
-    style(id, "animationTimingFunction", "steps(" + Math.max(2, Math.round(dur * FLOW_FPS)) + ")");
+    style(id, "animationTimingFunction", "steps(" + Math.max(MIN_STEPS, Math.round(dur * FLOW_FPS)) + ")");
   }
 
   // -- renderers (update text nodes only; structure never re-rendered) -----
