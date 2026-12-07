@@ -158,6 +158,25 @@
     background: var(--amber); margin-right: 0.45rem; vertical-align: baseline;
   }
 
+  /* Battery boost toggle: shown with a car plugged in, a home battery, and Solar or Slow mode -
+     the only modes EVCC accepts it in. EVCC switches it off itself on unplug or a mode change. */
+  .boost {
+    display: flex; align-items: center; gap: 0.6rem; width: 100%; text-align: left; cursor: pointer;
+    background: var(--card-hi); border: 2px solid var(--line); border-radius: 0.6rem; color: var(--text);
+    font-family: inherit; padding: 0.5rem 0.7rem; transition: none;
+  }
+  .boost svg.i { color: var(--bat); }
+  .boost .bt { flex: 1; min-width: 0; font-size: 0.95rem; }
+  .boost .bt span { display: block; font-size: 0.72rem; color: var(--muted); }
+  .boost .sw { position: relative; flex: 0 0 auto; width: 2.6rem; height: 1.45rem; border-radius: 0.75rem; background: #0c1015; border: 1px solid var(--line); }
+  .boost .sw::after { content: ""; position: absolute; top: 50%; left: 0.15rem; width: 1.1rem; height: 1.1rem;
+    border-radius: 50%; background: var(--muted); transform: translateY(-50%); }
+  .boost.on { border-color: var(--bat); background: rgba(167,139,250,.16); }
+  .boost.on .bt b { color: var(--bat); }
+  .boost.on .sw { background: var(--bat); border-color: var(--bat); }
+  .boost.on .sw::after { left: auto; right: 0.15rem; background: #fff; }
+  .boost.pending { opacity: 0.55; }
+
   /* Buttons take their natural height and never shrink (flex-shrink:0), so they stay fully visible;
      they grow to share spare space in lighter states. */
   .modes-h { flex: 0 0 auto; font-size: 0.8rem; color: var(--muted); font-weight: 600; margin: -0.1rem 0 -0.25rem 0.2rem; }
@@ -250,6 +269,7 @@
     <symbol id="ic-off" viewBox="0 0 24 24"><path d="M12 3v8M7 6.2a7.5 7.5 0 1 0 10 0"/></symbol>
     <symbol id="ic-slow" viewBox="0 0 24 24"><path d="M4 18a8 8 0 1 1 16 0M12 18l-3.5-5"/></symbol>
     <symbol id="ic-fast" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+    <symbol id="ic-bat" viewBox="0 0 24 24"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M21.5 10.5v3M11.5 9l-2.5 3.5h3.5L10 15.5"/></symbol>
   </defs></svg>
 
   <header>
@@ -351,6 +371,7 @@
         <div class="chip"><div class="l">Session</div><div class="v"><span id="sess-v">–</span><span class="u">kWh</span></div></div>
         <div class="chip"><div class="l">Session mix</div><div class="v solar"><span id="sess-mix">–</span><span class="u">solar</span></div><div class="mix" id="sess-mix-bar"><div class="ms" id="sess-mix-fill"></div></div></div>
       </div>
+      <button class="boost" id="boost" hidden><svg class="i"><use xlink:href="#ic-bat"/></svg><span class="bt"><b>Battery boost</b><span id="boost-hint">Also use the home battery</span></span><span class="sw"></span></button>
       <div class="note" id="charge-note" hidden></div>
     </div>
 
@@ -479,6 +500,8 @@
   }
   // Optimistic local mode, in whichever shape this EVCC reports.
   function setLocalMode(m) {
+    // EVCC switches battery boost off on any mode change.
+    if (m !== uiMode()) setOpt("batteryBoost", false);
     if ((m === "pv" || m === "minpv") && st[lpk("alwaysCharge")] !== undefined) {
       setOpt("mode", "smart");
       setOpt("alwaysCharge", m === "minpv" ? "on" : "off");
@@ -743,9 +766,10 @@
     // In Solar mode with no usable surplus, charging won't begin until the panels produce enough -
     // an open-ended wait, distinct from the brief enable delay after a mode change. EVCC's pvAction
     // is "enable" only when surplus is present and it is actually counting down to start.
-    var solarWaiting = armed && mode === "pv" && lpv("pvAction") !== "enable";
+    var solarWaiting = armed && mode === "pv" && lpv("pvAction") !== "enable" && !boostOn();
 
     var name = isManual() ? "Manual" : (MODE_NAMES[mode] || "");
+    if (name && boostOn() && !isManual()) name += " + Boost";
     text("veh-status", charging ? "Charging" + (name ? " · " + name : "")
       : complete ? "Charged to " + limit + "%"
       : solarWaiting ? "Waiting for sun"
@@ -774,6 +798,8 @@
       if (charging && rem >= 60 && rem < 48 * 3600) parts.push("~" + fmtDur(rem));
       text("veh-limit", parts.join(" · "));
     }
+
+    renderBoost(mode);
 
     var note = document.getElementById("charge-note");
     note.hidden = !armed;
@@ -828,6 +854,36 @@
     // so the figure stays current mid-charge without double counting.
     if (lpv("charging") && !st._todayHasOpen) today += num(lpv("sessionEnergy")) / 1000;
     text("today-v", today.toFixed(today >= 10 ? 1 : 2));
+  }
+
+  // -- battery boost -------------------------------------------------------
+  // Lets the car draw on the home battery as well as solar surplus. EVCC rejects it outside its
+  // smart modes (Solar / Slow here), and resets it on unplug and on any mode change.
+  function boostOn() { return !!lpv("batteryBoost"); }
+  function boostAvailable(mode) {
+    return carConnected() && !!battery() && (mode === "pv" || mode === "minpv") && !isManual()
+      && lpv("batteryBoost") !== undefined; // this EVCC supports it
+  }
+  function renderBoost(mode) {
+    var avail = boostAvailable(mode);
+    show("boost", avail);
+    if (!avail) return;
+    var on = boostOn();
+    cls("boost", "boost" + (on ? " on" : "") + (boostPending ? " pending" : ""));
+    text("boost-hint", on ? "Charging from solar and the home battery" : "Also use the home battery");
+  }
+  var boostPending = false;
+  function initBoost() {
+    document.getElementById("boost").addEventListener("click", function () {
+      if (boostPending || !boostAvailable(uiMode())) return;
+      var want = !boostOn();
+      setOpt("batteryBoost", want);
+      boostPending = true;
+      renderVehicle();
+      var req = post("batteryboost/" + (want ? "true" : "false"));
+      settle(req);
+      req.then(function () {}, function () {}).then(function () { boostPending = false; renderVehicle(); });
+    }, { passive: true });
   }
 
   function renderStats() {
@@ -926,7 +982,7 @@
   }
   function fitLayout(force) {
     var key = [window.innerWidth, window.innerHeight];
-    ["batline", "veh-plugged", "veh-soc-wrap", "charge-note", "manual", "veh-summary"].forEach(function (id) {
+    ["batline", "veh-plugged", "veh-soc-wrap", "boost", "charge-note", "manual", "veh-summary"].forEach(function (id) {
       key.push(document.getElementById(id).hidden);
     });
     key.push(document.getElementById("charge-note").textContent);
@@ -1134,6 +1190,7 @@
   } catch (e) {}
   initButtons();
   initManual();
+  initBoost();
   // Freeze the flow animation while a finger is on the screen, so a touch never competes with it.
   (function () {
     function on() { document.body.classList.add("touching"); }
