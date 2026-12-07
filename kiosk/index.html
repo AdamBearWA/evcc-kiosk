@@ -396,8 +396,8 @@
   <div class="modes-h" id="modes-h" hidden>Mode for next charge</div>
   <section class="modes" id="modes">
     <button class="mode-btn" data-mode="off"><svg class="i"><use xlink:href="#ic-off"/></svg><span>Off</span></button>
-    <button class="mode-btn" data-mode="pv"><svg class="i"><use xlink:href="#ic-sun"/></svg><span>Solar<span class="hint">No Battery or Grid</span></span></button>
-    <button class="mode-btn" data-mode="minpv"><svg class="i"><use xlink:href="#ic-slow"/></svg><span>Slow<span class="hint">Minimum + Solar</span></span></button>
+    <button class="mode-btn" data-mode="pv"><svg class="i"><use xlink:href="#ic-sun"/></svg><span>Solar<span class="hint" id="hint-pv">No Battery or Grid</span></span></button>
+    <button class="mode-btn" data-mode="minpv"><svg class="i"><use xlink:href="#ic-slow"/></svg><span>Slow<span class="hint" id="hint-minpv">Minimum + Solar</span></span></button>
     <button class="mode-btn" data-mode="now"><svg class="i"><use xlink:href="#ic-fast"/></svg><span>Fast<span class="hint">Battery + Grid + Solar</span></span></button>
   </section>
 
@@ -879,10 +879,10 @@
       var want = !boostOn();
       setOpt("batteryBoost", want);
       boostPending = true;
-      renderVehicle();
+      renderVehicle(); renderModes();
       var req = post("batteryboost/" + (want ? "true" : "false"));
       settle(req);
-      req.then(function () {}, function () {}).then(function () { boostPending = false; renderVehicle(); });
+      req.then(function () {}, function () {}).then(function () { boostPending = false; renderVehicle(); renderModes(); });
     }, { passive: true });
   }
 
@@ -906,6 +906,10 @@
       btns[i].classList.toggle("active", on);
       btns[i].classList.remove("pending");
     }
+    // Boost draws on the home battery, so the active smart mode's hint says so.
+    var boost = !manual && boostOn();
+    text("hint-pv", boost && mode === "pv" ? "Solar + Battery boost" : "No Battery or Grid");
+    text("hint-minpv", boost && mode === "minpv" ? "Min + Solar + Battery" : "Minimum + Solar");
   }
 
   function renderManual() {
